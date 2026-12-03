@@ -222,12 +222,13 @@ Host 挂两条同源路由：
 |---|---|---|
 | `/skill-manage/catalog` | GET | 目录 + pending + 最近 ledger + 预算 + 已归档 + 最近报告 |
 | `/skill-manage/action` | POST | 审批/保护/归档/恢复/预览/巡检/复盘/撤销 |
+| `/skill-manage/config` | GET/POST | 读插件行当前配置；POST 经 `configEditor.edit()` 写回 profile 并重载插件 |
 
 写路由要求自定义头 `x-skill-manage: 1` + same-origin：跨站表单发不出该头，跨站 fetch 会触发本服务不批准的 CORS 预检。第三方包不能声明 Remote 命名空间，所以「宿主侧开路由 + 客户端 fetch」是两半都能持有的一条通道。读路由只读；写路由每一条都复用工具侧的同一套保护规则。
 
 目录口径是「每个根会话所用预设的层链 ∪ 全局层」，按名字去重、预设层优先。`snapshot()` 的 `scope` 必须是被承认的 `ScopeKey`：用 `agentPresets.acquireScope(presetId)` 取；传 `agent.ctx` 会静默退回全局层，只剩内置技能。
 
-Client 注册 `sidebar.panellist`（只给图标）与 `main`（key 与图标 id 同名，点开即切换）。面板的写操作走同一个 POST。
+Client 注册 `sidebar.panellist`（只给图标）与 `main`（key 与图标 id 同名，点开即切换）。同一个 `SettingsView` 还注册到 `plugins.bundle.config`（`key` = 包名 `dsh-skill-curator`），这样设置区落在插件管理器里本插件的页面上，和 DSH 里其它插件一致；面板里的「设置」只是同一份表单的捷径。面板的写操作走同一个 POST。
 
 ## 11. 模块划分
 

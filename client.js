@@ -1,11 +1,13 @@
 /**
  * Skill Manager — the Web half.
  *
- * Two registrations, both root-scoped:
+ * Three registrations, all root-scoped:
  *
  *   - `sidebar.panellist` supplies only the rail icon; the shell owns the
  *     button and resolves its label from the list metadata we register.
  *   - `main` supplies the page under the key that matches that list id.
+ *   - `plugins.bundle.config` supplies the settings section on this bundle's
+ *     page in the Plugin Manager, which is where DSH users look for them.
  *
  * The catalog itself is read from the Host half's read-only HTTP route. A
  * third-party package cannot declare a Remote namespace, so a plain same-origin
@@ -13,7 +15,9 @@
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-skill-manage',
+  // Must be the package name: the shell keys client modules by it. The panel's
+  // own slot id (PANEL_ID) stays 'skill-manage' and is unrelated.
+  id: 'dsh-skill-curator',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -22,6 +26,8 @@ window.__ModuleLoader__.load({
     const ENDPOINT = '/skill-manage/catalog'
     const ACTION_ENDPOINT = '/skill-manage/action'
     const PANEL_ID = 'skill-manage'
+    // The panel's own settings route; DSH only renders forms for volatile rows.
+    const CONFIG_ENDPOINT = '/skill-manage/config'
 
     /** Chinese when the shell says so, English otherwise. */
     const TEXT = {
@@ -101,6 +107,36 @@ window.__ModuleLoader__.load({
         reportTruncated: '（报告较长，只显示开头）',
         curatorLast: '上次巡检',
         running: '进行中…',
+        settings: '设置',
+        backToSkills: '返回技能',
+        settingsIntro: '这些配置存在当前 profile 里。面板与插件管理器两处是同一份数据，不是两份；一处保存后另一处刷新即见。',
+        settingsHeaderSub: '审查、纳管与 curator 的行为都在这里',
+        settingsJumpTitle: '跳到本插件的设置表单',
+        settingsUnavailable: '当前 profile 没有暴露这个插件的配置表单。',
+        settingsLoading: '正在读取配置…',
+        settingsNoChange: '没有改动',
+        settingsStale: '另一处已改过，已载入最新值。',
+        settingsReadOnly: '当前 profile 的配置是只读的。',
+        settingsTokenNote: '审查与 curator 都会在后台起 agent、消耗 token。auxModel 留空时跟随当前会话模型。',
+        settingsFailed: '保存失败',
+        settingsSave: '保存',
+        settingsSaving: '保存中…',
+        settingsSaved: '已保存，插件正在重载',
+        settingsRestartNote: '保存后插件会自动重载，技能面板会短暂刷新。',
+        fieldGuidance: '注入技能写作引导',
+        fieldReviewEnabled: '启用会话审查',
+        fieldReviewDryRun: '只出报告，不改技能',
+        fieldCreationNudgeInterval: '每 N 次工具调用审查一次（0 = 关闭自动触发）',
+        fieldAuxProvider: '后台模型 provider（留空 = 跟随会话）',
+        fieldAuxModel: '后台模型名（留空 = 跟随会话，可能很贵）',
+        fieldDailyTokenBudget: '每日 token 上限（0 = 不限）',
+        fieldReviewStaging: '用户/高频技能的改动先进待审',
+        fieldAutoManageSkills: '自动纳管无来源记录的既有技能',
+        fieldUserOwnedSkills: '永不自动纳管的技能（逗号分隔）',
+        fieldCuratorEnabled: '启用空闲期 curator',
+        fieldCuratorDryRun: 'curator 只出报告',
+        fieldCuratorIntervalHours: '两次 curator 复盘间隔（小时）',
+        fieldCuratorMinIdleMinutes: 'curator 前需要空闲的分钟数',
       },
       en: {
         title: 'Skills',
@@ -178,6 +214,36 @@ window.__ModuleLoader__.load({
         reportTruncated: '(long report, showing the beginning)',
         curatorLast: 'Last curator pass',
         running: 'running…',
+        settings: 'Settings',
+        backToSkills: 'Back to skills',
+        settingsIntro: 'Saved in the current profile. The panel and the Plugin Manager read and write the same file, not two copies; after saving here, the other view catches up on refresh.',
+        settingsHeaderSub: 'Review, adoption and curator behaviour live here',
+        settingsJumpTitle: "Jump to this plugin's settings form",
+        settingsUnavailable: 'This profile does not expose a config form for the plugin.',
+        settingsLoading: 'Reading configuration…',
+        settingsNoChange: 'Nothing changed',
+        settingsStale: 'The other view had newer values; loaded them.',
+        settingsReadOnly: 'Configuration is read-only in this profile.',
+        settingsTokenNote: 'Reviews and the curator start background agents and spend tokens. Empty auxModel follows the session model.',
+        settingsFailed: 'Could not save',
+        settingsSave: 'Save',
+        settingsSaving: 'Saving…',
+        settingsSaved: 'Saved; the plugin is reloading',
+        settingsRestartNote: 'Saving reloads the plugin, so this panel briefly refreshes.',
+        fieldGuidance: 'Prompt guidance for writing skills',
+        fieldReviewEnabled: 'Enable session reviews',
+        fieldReviewDryRun: 'Reports only, no skill edits',
+        fieldCreationNudgeInterval: 'Review every N tool calls (0 = no automatic trigger)',
+        fieldAuxProvider: 'Background model provider (empty = session model)',
+        fieldAuxModel: 'Background model (empty = session model, can be expensive)',
+        fieldDailyTokenBudget: 'Daily token cap (0 = unlimited)',
+        fieldReviewStaging: 'Stage edits to user/high-use skills',
+        fieldAutoManageSkills: 'Auto-adopt existing skills without an origin',
+        fieldUserOwnedSkills: 'Skills never auto-managed (comma separated)',
+        fieldCuratorEnabled: 'Enable idle curator',
+        fieldCuratorDryRun: 'Curator reports only',
+        fieldCuratorIntervalHours: 'Hours between curator passes',
+        fieldCuratorMinIdleMinutes: 'Idle minutes before a curator pass',
       },
     }
 
@@ -264,7 +330,6 @@ window.__ModuleLoader__.load({
     }
 
     // --------------------------------------------------------------- panel ----
-
     const CSS = `
 .sm-root {
   display: flex;
@@ -506,7 +571,439 @@ window.__ModuleLoader__.load({
   line-height: 1.6;
   color: var(--dsw-alias-label-secondary);
 }
+.sm-settings {
+  padding: 4px 24px 18px;
+  overflow: auto;
+}
+.sm-settings-note {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+}
+.sm-settings-note[data-warn='true'] { color: var(--dsw-alias-state-error-primary); }
+.sm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 12px 0;
+}
+.sm-field-label {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.sm-field-hint {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+.sm-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.sm-input:focus {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.sm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+.sm-settings-actions {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.sm-jump {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+.sm-jump:hover {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+[data-skill-manage-settings][data-flash='1'] {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
 `
+
+    /**
+     * A controlled field. Text and number inputs keep a local draft and commit
+     * on blur or Enter, so typing does not post on every keystroke.
+     */
+    function ConfigInput(props) {
+      const { kind, label, value, onChange, disabled } = props
+      const [draft, setDraft] = useState(kind === 'boolean' ? '' : String(value ?? ''))
+      useEffect(() => {
+        if (kind !== 'boolean') setDraft(String(value ?? ''))
+      }, [value, kind])
+      const commit = () => {
+        if (disabled || kind === 'boolean') return
+        if (kind === 'number') {
+          if (draft.trim() === '') {
+            setDraft(String(value ?? ''))
+            return
+          }
+          const next = Number(draft)
+          if (!Number.isFinite(next)) {
+            setDraft(String(value ?? ''))
+            return
+          }
+          onChange(next)
+          return
+        }
+        if (kind === 'list') {
+          onChange(draft.split(',').map((item) => item.trim()).filter((item) => item !== ''))
+          return
+        }
+        onChange(draft)
+      }
+      if (kind === 'boolean') {
+        return h(
+          'label',
+          { className: 'sm-check' },
+          h('input', {
+            type: 'checkbox',
+            checked: value === true,
+            disabled,
+            onChange: (event) => onChange(event.target.checked),
+          }),
+          h('span', null, label),
+        )
+      }
+      return h(
+        'label',
+        { className: 'sm-field' },
+        h('span', { className: 'sm-field-label' }, label),
+        h('input', {
+          className: 'sm-input',
+          type: kind === 'number' ? 'number' : 'text',
+          value: draft,
+          disabled,
+          spellCheck: false,
+          onChange: (event) => setDraft(event.target.value),
+          onBlur: commit,
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') event.target.blur()
+          },
+        }),
+      )
+    }
+
+    /**
+     * The bundle page draws its README document in a fixed slot that sits
+     * before everything a plugin can register, so the settings form can only
+     * ever live below it. This head-of-page button takes the one thing a
+     * contributed entry can still do: jump to the form in a single click.
+     */
+    function SettingsJump(props) {
+      const subject = props?.subject
+      if (subject?.kind !== 'bundle' || subject?.pkg?.name !== 'dsh-skill-curator') return null
+      const t = text(clientContext)
+      const jump = () => {
+        if (typeof document === 'undefined') return
+        const node = document.querySelector('[data-skill-manage-settings]')
+        if (node === null) return
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        node.setAttribute('data-flash', '1')
+        setTimeout(() => node.removeAttribute('data-flash'), 1400)
+      }
+      return h(
+        React.Fragment,
+        null,
+        h('style', { key: 'sm-style' }, CSS),
+        h('button', { type: 'button', className: 'sm-jump', onClick: jump, title: t.settingsJumpTitle }, t.settings),
+      )
+    }
+
+    /**
+     * Shallow equality that also covers the string-list fields. Used to decide
+     * which fields a save should send: posting untouched fields would overwrite
+     * whatever the other copy of this form saved in the meantime.
+     */
+    function sameValue(a, b) {
+      if (Array.isArray(a) || Array.isArray(b)) {
+        return (
+          Array.isArray(a) &&
+          Array.isArray(b) &&
+          a.length === b.length &&
+          a.every((item, index) => item === b[index])
+        )
+      }
+      return a === b
+    }
+
+    function sameDraft(a, b) {
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+      for (const key of keys) {
+        if (!sameValue(a[key], b[key])) return false
+      }
+      return true
+    }
+
+    /**
+     * The settings form. It is mounted twice — once inside the skill panel and
+     * once on this bundle's page in the Plugin Manager — but there is only one
+     * document behind it: the profile's config row. Both copies read and write
+     * through the same Host route, so there is nothing to keep in sync beyond
+     * a refresh; what they must not do is clobber each other.
+     *
+     * Two rules make that safe:
+     *
+     *   - a save posts only the fields this copy actually changed relative to
+     *     what it loaded, so an unrelated edit made in the other copy survives;
+     *   - a copy with no unsaved edits re-reads when the window regains focus,
+     *     so switching views shows the truth without a manual refresh.
+     *
+     * A same-field edit in both copies is last-writer-wins, which is the only
+     * honest behaviour without a revision token from the Host.
+     */
+    function SettingsView(props) {
+      const { t, onClose } = props
+      const [phase, setPhase] = useState('loading')
+      const [draft, setDraft] = useState({})
+      const [baseline, setBaseline] = useState(null)
+      const [failure, setFailure] = useState('')
+      const [notice, setNotice] = useState('')
+      const [saving, setSaving] = useState(false)
+      const alive = useRef(true)
+      // Bumped by every edit, so a refresh that lands mid-typing is dropped.
+      const editSeq = useRef(0)
+
+      const read = useCallback(async () => {
+        const response = await fetch(CONFIG_ENDPOINT, {
+          cache: 'no-store',
+          headers: { accept: 'application/json' },
+        })
+        const body = await response.json().catch(() => null)
+        if (!response.ok || body === null || body.ok === false) {
+          throw new Error(body?.error ?? `HTTP ${response.status}`)
+        }
+        return { ...(body.value ?? {}) }
+      }, [])
+
+      const adopt = useCallback((value) => {
+        setDraft({ ...value })
+        setBaseline({ ...value })
+      }, [])
+
+      const load = useCallback(() => {
+        setPhase('loading')
+        setFailure('')
+        read()
+          .then((value) => {
+            if (!alive.current) return
+            adopt(value)
+            setPhase('ready')
+          })
+          .catch((error) => {
+            if (!alive.current) return
+            setFailure(String(error?.message ?? error))
+            setPhase('error')
+          })
+      }, [adopt, read])
+
+      useEffect(() => {
+        alive.current = true
+        load()
+        return () => {
+          alive.current = false
+        }
+      }, [load])
+
+      const dirtyKeys = useMemo(() => {
+        if (baseline === null) return []
+        return Object.keys(draft).filter((key) => !sameValue(draft[key], baseline[key]))
+      }, [baseline, draft])
+
+      // The focus handler reads these without re-subscribing on every keystroke.
+      const dirtyRef = useRef(dirtyKeys)
+      dirtyRef.current = dirtyKeys
+      const baselineRef = useRef(baseline)
+      baselineRef.current = baseline
+
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const refresh = () => {
+          if (typeof document.visibilityState === 'string' && document.visibilityState !== 'visible') return
+          if (dirtyRef.current.length > 0) return
+          const previous = baselineRef.current
+          if (previous === null) return
+          const seq = editSeq.current
+          read()
+            .then((value) => {
+              if (!alive.current || editSeq.current !== seq) return
+              if (sameDraft(previous, value)) return
+              adopt(value)
+              setNotice(t.settingsStale)
+            })
+            .catch(() => {})
+        }
+        document.addEventListener('visibilitychange', refresh)
+        window.addEventListener('focus', refresh)
+        return () => {
+          document.removeEventListener('visibilitychange', refresh)
+          window.removeEventListener('focus', refresh)
+        }
+        // `t` only supplies one string; re-subscribing on locale change is cheap.
+      }, [adopt, read, t])
+
+      const update = (name, next) => {
+        editSeq.current += 1
+        setDraft((current) => ({ ...current, [name]: next }))
+      }
+
+      const save = async () => {
+        if (dirtyKeys.length === 0) {
+          setNotice(t.settingsNoChange)
+          return
+        }
+        setSaving(true)
+        setNotice('')
+        const sent = { ...draft }
+        const seq = editSeq.current
+        try {
+          // Only what changed here. Posting the whole form would undo whatever
+          // the other copy saved while this one sat open.
+          const patch = {}
+          for (const key of dirtyKeys) patch[key] = draft[key]
+          const response = await fetch(CONFIG_ENDPOINT, {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'content-type': 'application/json', 'x-skill-manage': '1' },
+            body: JSON.stringify({ patch }),
+          })
+          const body = await response.json().catch(() => null)
+          if (!response.ok || body === null || body.ok === false) {
+            throw new Error(body?.error ?? `HTTP ${response.status}`)
+          }
+          if (!alive.current) return
+          setBaseline(sent)
+          setNotice(t.settingsSaved)
+          refreshAfterReload(seq)
+          if (onClose !== undefined) {
+            setTimeout(() => {
+              if (alive.current) onClose()
+            }, 1200)
+          }
+        } catch (error) {
+          if (alive.current) setNotice(`${t.settingsFailed}: ${String(error?.message ?? error)}`)
+        } finally {
+          if (alive.current) setSaving(false)
+        }
+      }
+
+      /**
+       * Saving restarts the plugin row, so the route is briefly gone. Re-read a
+       * few times instead of once, and skip the result if the user kept typing.
+       */
+      const refreshAfterReload = useCallback(
+        async (seq) => {
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 400))
+            if (!alive.current) return
+            try {
+              const value = await read()
+              if (!alive.current) return
+              if (editSeq.current === seq) adopt(value)
+              else setBaseline(value)
+              return
+            } catch {
+              // Still restarting; try again.
+            }
+          }
+        },
+        [adopt, read],
+      )
+
+      // The panel is not the only mount: the Plugin Manager opens this form on
+      // its own, so the stylesheet travels with the form instead of living
+      // inside the panel tree.
+      const shell = (node) => h(React.Fragment, null, h('style', { key: 'sm-style' }, CSS), node)
+
+      if (phase === 'loading') {
+        return shell(h('div', { className: 'sm-settings' }, h('p', { className: 'sm-settings-note' }, t.settingsLoading)))
+      }
+      if (phase === 'error') {
+        return shell(
+          h(
+            'div',
+            { className: 'sm-settings' },
+            h('p', { className: 'sm-settings-note', 'data-warn': 'true' }, `${t.settingsUnavailable} ${failure}`),
+            h('button', { className: 'sm-button', type: 'button', onClick: load }, t.retry),
+          ),
+        )
+      }
+      const fields = [
+        ['guidance', 'boolean', t.fieldGuidance],
+        ['reviewEnabled', 'boolean', t.fieldReviewEnabled],
+        ['reviewDryRun', 'boolean', t.fieldReviewDryRun],
+        ['creationNudgeInterval', 'number', t.fieldCreationNudgeInterval],
+        ['auxProvider', 'text', t.fieldAuxProvider],
+        ['auxModel', 'text', t.fieldAuxModel],
+        ['dailyTokenBudget', 'number', t.fieldDailyTokenBudget],
+        ['reviewStaging', 'boolean', t.fieldReviewStaging],
+        ['autoManageSkills', 'boolean', t.fieldAutoManageSkills],
+        ['userOwnedSkills', 'list', t.fieldUserOwnedSkills],
+        ['curatorEnabled', 'boolean', t.fieldCuratorEnabled],
+        ['curatorDryRun', 'boolean', t.fieldCuratorDryRun],
+        ['curatorIntervalHours', 'number', t.fieldCuratorIntervalHours],
+        ['curatorMinIdleMinutes', 'number', t.fieldCuratorMinIdleMinutes],
+      ]
+      return shell(
+        h(
+          'div',
+          { className: 'sm-settings' },
+          h('p', { className: 'sm-settings-note' }, t.settingsIntro),
+          h('p', { className: 'sm-settings-note', 'data-warn': 'true' }, t.settingsTokenNote),
+          ...fields.map(([name, kind, label]) =>
+            h(ConfigInput, {
+              key: name,
+              kind,
+              label,
+              value: draft[name],
+              disabled: saving,
+              onChange: (next) => update(name, next),
+            }),
+          ),
+          h(
+            'div',
+            { className: 'sm-settings-actions' },
+            h('button', { className: 'sm-button', type: 'button', disabled: saving, onClick: () => void save() }, saving ? t.settingsSaving : t.settingsSave),
+            // Only the in-panel copy has somewhere to go back to; the Plugin
+            // Manager mounts the same form without a close target.
+            onClose === undefined
+              ? null
+              : h('button', { className: 'sm-button', type: 'button', disabled: saving, onClick: onClose }, t.backToSkills),
+          ),
+          notice === '' ? null : h('p', { className: 'sm-settings-note' }, notice),
+          h('p', { className: 'sm-settings-note' }, t.settingsRestartNote),
+        ),
+      )
+    }
 
     function SkillManagerPanel(props) {
       const t = text(props?.ctx ?? clientContext)
@@ -521,6 +1018,8 @@ window.__ModuleLoader__.load({
       // The read-only body drawer and the latest background report card.
       const [preview, setPreview] = useState(null)
       const [showReport, setShowReport] = useState(false)
+      // The panel-owned config form for this plugin row.
+      const [showSettings, setShowSettings] = useState(false)
       const alive = useRef(true)
 
       const load = useCallback(() => {
@@ -904,13 +1403,13 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'sm-head-main' },
-            h('h1', { className: 'sm-title' }, t.title),
+            h('h1', { className: 'sm-title' }, showSettings ? t.settings : t.title),
             h(
               'p',
               { className: 'sm-sub' },
-              t.subtitle,
-              phase === 'ready' ? ` · ${t.count(skills.length)}` : '',
-              payload?.complete === false ? ` · ${t.truncated}` : '',
+              showSettings ? t.settingsHeaderSub : t.subtitle,
+              showSettings || phase !== 'ready' ? '' : ` · ${t.count(skills.length)}`,
+              showSettings || payload?.complete !== false ? '' : ` · ${t.truncated}`,
             ),
           ),
           h(
@@ -921,56 +1420,80 @@ window.__ModuleLoader__.load({
               {
                 className: 'sm-button',
                 type: 'button',
-                disabled: busy,
-                title: t.maintain,
-                onClick: () => void act('maintain', { scope: 'user', dry_run: true }),
+                title: t.settings,
+                onClick: () => setShowSettings((current) => !current),
               },
-              t.maintain,
+              showSettings ? t.backToSkills : t.settings,
             ),
-            h(
-              'button',
-              {
-                className: 'sm-button',
-                type: 'button',
-                disabled: busy,
-                title: t.curate,
-                onClick: () => {
-                  if (typeof window !== 'undefined' && !window.confirm(t.confirmCurate)) return
-                  void act('curate', { scope: 'user', dry_run: true })
-                },
-              },
-              t.curate,
-            ),
-            h(
-              'button',
-              {
-                className: 'sm-button',
-                type: 'button',
-                disabled: busy,
-                onClick: load,
-                title: t.refresh,
-              },
-              t.refresh,
-            ),
+            // Catalog actions belong to the catalog; the settings view keeps
+            // only the way back.
+            showSettings
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'sm-button',
+                    type: 'button',
+                    disabled: busy,
+                    title: t.maintain,
+                    onClick: () => void act('maintain', { scope: 'user', dry_run: true }),
+                  },
+                  t.maintain,
+                ),
+            showSettings
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'sm-button',
+                    type: 'button',
+                    disabled: busy,
+                    title: t.curate,
+                    onClick: () => {
+                      if (typeof window !== 'undefined' && !window.confirm(t.confirmCurate)) return
+                      void act('curate', { scope: 'user', dry_run: true })
+                    },
+                  },
+                  t.curate,
+                ),
+            showSettings
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'sm-button',
+                    type: 'button',
+                    disabled: busy,
+                    onClick: load,
+                    title: t.refresh,
+                  },
+                  t.refresh,
+                ),
           ),
         ),
-        h('input', {
-          key: 'search',
-          className: 'sm-search',
-          type: 'search',
-          value: search,
-          placeholder: t.search,
-          spellCheck: false,
-          onChange: (event) => setSearch(event.target.value),
-        }),
-        notice !== ''
-          ? h(
-              'div',
-              { key: 'notice', className: 'sm-notice', 'data-error': noticeError ? 'true' : undefined },
-              notice,
-            )
-          : null,
-        h(
+        showSettings
+          ? h(SettingsView, { key: 'settings', t, onClose: () => setShowSettings(false) })
+          : h('input', {
+              key: 'search',
+              className: 'sm-search',
+              type: 'search',
+              value: search,
+              placeholder: t.search,
+              spellCheck: false,
+              onChange: (event) => setSearch(event.target.value),
+            }),
+        showSettings
+          ? null
+          : notice !== ''
+            ? h(
+                'div',
+                { key: 'notice', className: 'sm-notice', 'data-error': noticeError ? 'true' : undefined },
+                notice,
+              )
+            : null,
+        showSettings
+          ? null
+          : h(
           'div',
           { className: 'sm-list', key: 'list' },
           renderReport(),
@@ -1133,15 +1656,17 @@ window.__ModuleLoader__.load({
           renderArchive(),
           renderRecent(),
         ),
-        payload?.budget !== undefined && payload.budget !== null
-          ? h(
-              'div',
-              { className: 'sm-foot', key: 'foot' },
-              `${t.budget}: ${payload.budget.used ?? 0}${
-                payload.budget.limit > 0 ? ` / ${payload.budget.limit}` : ''
-              } · ${payload.budget.passes ?? 0} pass(es)`,
-            )
-          : null,
+        showSettings
+          ? null
+          : payload?.budget !== undefined && payload.budget !== null
+            ? h(
+                'div',
+                { className: 'sm-foot', key: 'foot' },
+                `${t.budget}: ${payload.budget.used ?? 0}${
+                  payload.budget.limit > 0 ? ` / ${payload.budget.limit}` : ''
+                } · ${payload.budget.passes ?? 0} pass(es)`,
+              )
+            : null,
       )
     }
 
@@ -1167,6 +1692,24 @@ window.__ModuleLoader__.load({
         )
         ctx.slots.inject('main', () =>
           ctx.slots.register({ name: 'main', key: PANEL_ID }, SkillManagerPanel),
+        )
+        // The bundle's own configuration page, keyed by the package name, so the
+        // controls also sit where every other plugin keeps its settings: this
+        // bundle's page in the Plugin Manager. DSH does not auto-render a Config
+        // schema for third-party rows, so the section is ours to draw.
+        ctx.slots.inject('plugins.bundle.config', () =>
+          ctx.slots.register(
+            { name: 'plugins.bundle.config', key: 'dsh-skill-curator' },
+            (props) => h('div', { 'data-skill-manage-settings': '1' }, h(SettingsView, { ...props, t: text(ctx) })),
+          ),
+        )
+        // The README document is drawn before this section and cannot be moved,
+        // so the head of the page gets a button that jumps straight to it.
+        ctx.slots.inject('plugins.detail.actions', () =>
+          ctx.slots.register(
+            { name: 'plugins.detail.actions', id: 'skill-manage-settings', order: 10 },
+            SettingsJump,
+          ),
         )
       },
     }

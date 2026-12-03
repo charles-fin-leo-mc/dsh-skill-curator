@@ -1,0 +1,19 @@
+{
+  "plugin": "dsh-skill-curator",
+  "version": "0.9.1",
+  "note": "Captured from a desktop profile with the Chinese UI. Window chrome cropped off; nothing else edited.",
+  "images": [
+    {
+      "file": "01-overview.png",
+      "caption_zh": "技能面板：当前生效的目录、来源标记与最近一次审查",
+      "caption_en": "Skill panel: the live catalog, provenance badges and the latest review",
+      "shows": ["sidebar.panellist", "main"]
+    },
+    {
+      "file": "02-settings.png",
+      "caption_zh": "设置：审查、纳管与 curator 的开关",
+      "caption_en": "Settings: review, adoption and curator switches",
+      "shows": ["panel settings view", "plugins.bundle.config section"]
+    }
+  ]
+}

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1
+
+- 修复改名后侧栏面板不出现：`client.js` 的模块 id 改为包名 `dsh-skill-curator`。DSH 按包名索引客户端模块，旧 id `dsh-skill-manage` 与安装包名不一致，面板注册被丢弃。
+- 设置页接回原生位置：向 `plugins.bundle.config` 槽位注册本插件页的设置区（`key` 用包名，与人设卡、kb-layers 同一套做法）。DSH 不会给第三方行自动渲染 `Config` 表单，能力页要插件自己挂。
+- 技能面板右上角「设置」保留为同一份表单的捷径，通过 `/skill-manage/config` 读当前行配置、写回 `configEditor`；保存后插件自动重载。两处是同一份 profile 配置：保存只提交本次改动过的字段，避免一处把另一处刚存的改动覆盖掉；窗口重新获得焦点时无未保存改动就重新读取。
+- 插件页头加「设置」按钮（`plugins.detail.actions`）：README 文档由宿主固定画在配置区之前，`plugins.bundle.config` 没有能越过它的位置参数，因此用一个按钮一键跳到表单。
+- README 加面板与设置两张截图（`assets/screenshots/`，附 `screenshots.json` 元数据）。
+- README 移除维护者发版说明，迁到 `docs/MAINTAINING.md`；新增 `THIRD_PARTY_NOTICES.md`，注明 hermes-agent（MIT）的参考关系与许可。
+- 面板内部槽位 id 仍是 `skill-manage`，与 Host 路由、插件行 id 保持兼容。
+
 ## 0.9.0 — 首个公开发布
 
 首个以 `dsh-skill-curator` 名义发布的版本（npm 上 `dsh-skill-manage` 已被其他项目占用；插件行 id 仍是 `dsh-skill-manage`，已安装 profile 的配置不受影响）。

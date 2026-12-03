@@ -24,7 +24,7 @@ DSH 已经有技能的发现、监听和热更新，缺的是「谁来写、写�
 
 省钱的三个动作，任选：
 
-1. 在插件设置页把 `auxModel` 填成便宜的小模型（如 `provider/model` 或分两个键）；
+1. 在插件管理器里打开本插件的设置页（技能面板右上角「设置」是同一份表单的捷径），把 `auxModel` 填成便宜的小模型（如 `provider/model` 或分两个键）；
 2. 把 `reviewDryRun` 打开，先只收报告；
 3. 直接 `reviewEnabled: false`，只用面板手动巡检 / 复盘。
 
@@ -61,6 +61,8 @@ plugin_manager install_bundle  target: github:charles-fin-leo-mc/dsh-skill-curat
 
 ## 面板
 
+![技能面板：当前生效的目录、来源标记与最近一次审查](assets/screenshots/01-overview.png)
+
 左侧栏多一个「技能」图标，点开是当前生效的目录（名字 / 描述 / 来源 / 路径），带搜索、刷新、待审变更、最近账本与今日后台 token 用量。展开一行能看到加载 / 修补 / 干净 / 摩擦次数、最近使用时间，以及 `pinned` / `locked` / `stale` / `已纳管` / `Agent 创建` / `用户` / `只读` 标记，并直接操作：
 
 Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 · Approve / Reject · Undo
@@ -68,6 +70,17 @@ Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 �
 另外还有：**已归档区**（带恢复）、**正文预览**（整份 `SKILL.md` + 附属文件清单）、**高 churn 徽标**、顶部 **巡检**（零模型调用的生命周期 dry-run）与 **复盘**（只读 curator pass），以及可展开的**最近一次审查报告**。
 
 只有落在 `~/.dsh/skills` 或 `<repo>/.dsh/skills` 的技能可写；内置 / 运行时 / 预设层显示「只读」。
+
+**设置在哪：** 插件管理器 → `dsh-skill-curator` 页里的设置区（和其它插件一样的位置），或技能面板右上角「设置」，两处是同一份表单、同一份 profile 配置，不是两份副本。
+
+插件页里 README 文档由宿主固定画在配置区前面（`plugins.bundle.config` 没有能越过它的位置参数），所以页头多了一个「设置」按钮，点一下直接跳到表单。
+
+![设置：审查、纳管与 curator 的开关](assets/screenshots/02-settings.png)
+
+- 保存时只提交**这次改动过的字段**，所以你在 A 处改了 X、在 B 处改了 Y，两边都不会互相覆盖；
+- 切回另一处（窗口重新获得焦点）会自动重新读取，不用手动刷新；
+- 同一个字段在两处都改过，就是「后保存的赢」——Host 侧没有版本号，只能如此。
+- 能改：审查开关、触发间隔、辅助模型、每日 token 上限、分级审批、自动纳管、curator 等。改完点「保存」，插件会自动重载，不需要编辑 `cordis.patch.yml`。
 
 ## 动作
 
@@ -109,7 +122,7 @@ Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 �
 
 ## 常用配置
 
-全部配置项、默认值与内部阈值见 [docs/ARCHITECTURE.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/docs/ARCHITECTURE.md#配置项全表)；插件设置页暴露最常用的这些：
+全部配置项、默认值与内部阈值见 [docs/ARCHITECTURE.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/docs/ARCHITECTURE.md#配置项全表)；插件设置页（插件管理器里本插件页 / 技能面板「设置」）暴露最常用的这些：
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
@@ -153,14 +166,14 @@ npm test
 | `test/seedpass.mjs` | 种子 fork 的调用契约与探针 | 24 |
 | `test/panel.mjs` | 面板渲染分支（归档 / 徽标 / 报告 / 预览） | 10 |
 
-合计 **355/355**。改了 `lib/` 或 `index.js` 至少跑 `npm test`；面板问题通常只表现为「空白」，`test/panel.mjs` 就是为这个盲区加的。
-
-发布：打 `v*` tag 会触发 [.github/workflows/publish.yml](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/.github/workflows/publish.yml)，用 npm trusted publishing 发版（需在 npm 包设置里一次性配置 workflow 文件名与 Allow npm publish）。
+合计 **355/355**。改了 `lib/` 或 `index.js` 至少跑 `npm test`；面板问题通常只表现为「空白」，`test/panel.mjs` 就是为这个盲区加的。发布与维护流程见 [docs/MAINTAINING.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/docs/MAINTAINING.md)。
 
 ## 与 hermes-agent 的关系
 
-动作集与三层触发（guidance / creation nudge / curator）对齐 `hermes-agent`，但落盘位置、审查输入、工具面、审批模型和账本都是按 DSH 的机制重做的。逐项差异见 [docs/ARCHITECTURE.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/docs/ARCHITECTURE.md#与-hermes-agent-的差异)。
+动作集与三层触发（guidance / creation nudge / curator）参考了 Nous Research 的 [hermes-agent](https://github.com/NousResearch/hermes-agent)（MIT），但这是面向 DSH 的独立实现：落盘位置、审查输入、工具面、审批模型和账本都按 DSH 的机制重做。逐项差异见 [docs/ARCHITECTURE.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/docs/ARCHITECTURE.md#与-hermes-agent-的差异)。
+
+本插件与 Nous Research 没有隶属或背书关系；“Hermes”只用于说明行为参考来源。hermes-agent 的 MIT 许可与版权声明收录在 [THIRD_PARTY_NOTICES.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/THIRD_PARTY_NOTICES.md)。
 
 ## 许可
 
-MIT © 2026 山岚
+MIT © 2026 山岚。第三方许可见 [THIRD_PARTY_NOTICES.md](https://github.com/charles-fin-leo-mc/dsh-skill-curator/blob/main/THIRD_PARTY_NOTICES.md)。

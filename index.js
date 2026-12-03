@@ -92,8 +92,13 @@ import {
   serveCatalog,
 } from './lib/catalog.js'
 
+/** Panel settings route. The panel owns its form; DSH only auto-renders volatile rows. */
+const CONFIG_PATH = '/skill-manage/config'
+
 /** Telemetry lives beside the skills it describes, as hermes' `.usage.json` does. */
-export const name = 'skill-manage'
+// Cordis plugin identity, kept equal to the patch row id for logs and
+// diagnostics. The panel's config route keys off the row id, not this name.
+export const name = 'dsh-skill-manage'
 
 /** `tools` registers the action, `systemPrompt` carries the trigger guidance. */
 export const inject = ['tools', 'systemPrompt']
@@ -360,6 +365,7 @@ export const Config = z.object({
 export function apply(ctx, config = {}) {
   const userRoot = defaultRoot(config)
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+
   const guidance = config.guidance !== false
   const keepSetting = Number(config?.curatorBackupKeep ?? 5)
   const backupKeep = Number.isFinite(keepSetting) && keepSetting > 0 ? keepSetting : 5
@@ -2598,6 +2604,57 @@ export function apply(ctx, config = {}) {
               autoManageSkills,
               userOwnedSkills: [...userOwnedSkills],
             }),
+        }),
+      )
+      // The panel's own settings surface. DSH only exposes schema forms for
+      // volatile fields, and none of these are live-reloadable, so the panel
+      // reads the row's effective config and writes through the config editor.
+      // A save restarts this plugin, which is exactly what applying the values
+      // needs.
+      target.effect(() =>
+        server.register({
+          kind: 'exact',
+          path: CONFIG_PATH,
+          handler: async (req, res) => {
+            const sendJson = (status, body) => {
+              res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+              res.end(JSON.stringify(body))
+            }
+            try {
+              const entry = ctx.fiber?.entry
+              if (entry === undefined) throw new Error('plugin row is not available')
+              if (String(req?.method ?? 'GET').toUpperCase() === 'GET') {
+                const schema = ctx.fiber?.runtime?.Config
+                const keys = Object.keys(schema?.dict ?? {})
+                const defaults = entry.options?.config ?? {}
+                const effective = entry.fiber?.effectiveConfig ?? defaults
+                const value = {}
+                for (const key of keys) value[key] = effective?.[key] ?? defaults?.[key]
+                sendJson(200, { ok: true, value })
+                return
+              }
+              assertPanelRequest(req)
+              const body = await readJsonBody(req)
+              const patch = body?.patch
+              if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+                throw Object.assign(new Error('patch must be an object'), { status: 400 })
+              }
+              const schema = ctx.fiber?.runtime?.Config
+              const allowed = new Set(Object.keys(schema?.dict ?? {}))
+              for (const key of Object.keys(patch)) {
+                if (!allowed.has(key)) throw Object.assign(new Error(`unknown config key ${key}`), { status: 400 })
+              }
+              const editor = ctx.get('configEditor', false)
+              if (editor === undefined) throw new Error('configuration cannot be saved in this profile')
+              await editor.edit(entry, (current) => ({ ...current, ...patch }))
+              sendJson(200, { ok: true, reloading: true })
+            } catch (error) {
+              sendJson(Number.isFinite(error?.status) ? error.status : 400, {
+                ok: false,
+                error: String(error?.message ?? error),
+              })
+            }
+          },
         }),
       )
       target.effect(() =>
