@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+- 设置表单里显示今日后台用量（`今日后台用量: 123,456 / 2,000,000 · 3 pass`），和 `dailyTokenBudget` 那一栏在同一处，不用回面板顶上看。数据由 `/skill-manage/config` 的 GET 一并返回，读的是 `.curator/budget.json` 同一份账。
+- 首次由 GitHub Actions + npm trusted publishing 发布：`v0.9.2` tag 触发 `publish.yml`，不再用长期 token。
+
 ## 0.9.1
 
 - 修复改名后侧栏面板不出现：`client.js` 的模块 id 改为包名 `dsh-skill-curator`。DSH 按包名索引客户端模块，旧 id `dsh-skill-manage` 与安装包名不一致，面板注册被丢弃。

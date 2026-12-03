@@ -2630,7 +2630,18 @@ export function apply(ctx, config = {}) {
                 const effective = entry.fiber?.effectiveConfig ?? defaults
                 const value = {}
                 for (const key of keys) value[key] = effective?.[key] ?? defaults?.[key]
-                sendJson(200, { ok: true, value })
+                // The settings form shows today's spend beside the budget
+                // field, so the number that governs it comes from the same
+                // read rather than a second round trip to the catalog.
+                const budget = await budgetStatus(userRoot, { limit: dailyTokenBudget }).catch(() => null)
+                sendJson(200, {
+                  ok: true,
+                  value,
+                  budget:
+                    budget === null
+                      ? null
+                      : { used: budget.used, limit: budget.limit, passes: budget.passes, day: budget.day },
+                })
                 return
               }
               assertPanelRequest(req)

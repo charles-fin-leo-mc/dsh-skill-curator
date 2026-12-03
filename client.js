@@ -739,6 +739,11 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Thousands separators for the token figures; the locale is not worth chasing here. */
+    function tally(value) {
+      return Number(value || 0).toLocaleString('en-US')
+    }
+
     /**
      * Shallow equality that also covers the string-list fields. Used to decide
      * which fields a save should send: posting untouched fields would overwrite
@@ -786,6 +791,8 @@ window.__ModuleLoader__.load({
       const [phase, setPhase] = useState('loading')
       const [draft, setDraft] = useState({})
       const [baseline, setBaseline] = useState(null)
+      // Today's spend, read with the values it governs.
+      const [budget, setBudget] = useState(null)
       const [failure, setFailure] = useState('')
       const [notice, setNotice] = useState('')
       const [saving, setSaving] = useState(false)
@@ -802,7 +809,7 @@ window.__ModuleLoader__.load({
         if (!response.ok || body === null || body.ok === false) {
           throw new Error(body?.error ?? `HTTP ${response.status}`)
         }
-        return { ...(body.value ?? {}) }
+        return { value: { ...(body.value ?? {}) }, budget: body.budget ?? null }
       }, [])
 
       const adopt = useCallback((value) => {
@@ -814,9 +821,10 @@ window.__ModuleLoader__.load({
         setPhase('loading')
         setFailure('')
         read()
-          .then((value) => {
+          .then((payload) => {
             if (!alive.current) return
-            adopt(value)
+            adopt(payload.value)
+            setBudget(payload.budget)
             setPhase('ready')
           })
           .catch((error) => {
@@ -854,10 +862,14 @@ window.__ModuleLoader__.load({
           if (previous === null) return
           const seq = editSeq.current
           read()
-            .then((value) => {
+            .then((payload) => {
               if (!alive.current || editSeq.current !== seq) return
-              if (sameDraft(previous, value)) return
-              adopt(value)
+              if (sameDraft(previous, payload.value)) {
+                setBudget(payload.budget)
+                return
+              }
+              adopt(payload.value)
+              setBudget(payload.budget)
               setNotice(t.settingsStale)
             })
             .catch(() => {})
@@ -926,10 +938,11 @@ window.__ModuleLoader__.load({
             await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 400))
             if (!alive.current) return
             try {
-              const value = await read()
+              const payload = await read()
               if (!alive.current) return
-              if (editSeq.current === seq) adopt(value)
-              else setBaseline(value)
+              if (editSeq.current === seq) adopt(payload.value)
+              else setBaseline(payload.value)
+              setBudget(payload.budget)
               return
             } catch {
               // Still restarting; try again.
@@ -973,12 +986,19 @@ window.__ModuleLoader__.load({
         ['curatorIntervalHours', 'number', t.fieldCuratorIntervalHours],
         ['curatorMinIdleMinutes', 'number', t.fieldCuratorMinIdleMinutes],
       ]
+      const spend =
+        budget !== null && typeof budget === 'object'
+          ? budget.limit > 0
+            ? `${t.budget}: ${tally(budget.used)} / ${tally(budget.limit)}${budget.passes > 0 ? ` · ${budget.passes} pass` : ''}`
+            : `${t.budget}: ${tally(budget.used)}`
+          : null
       return shell(
         h(
           'div',
           { className: 'sm-settings' },
           h('p', { className: 'sm-settings-note' }, t.settingsIntro),
           h('p', { className: 'sm-settings-note', 'data-warn': 'true' }, t.settingsTokenNote),
+          spend === null ? null : h('p', { className: 'sm-settings-note' }, spend),
           ...fields.map(([name, kind, label]) =>
             h(ConfigInput, {
               key: name,
