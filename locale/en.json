@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Skill Self-Manage",
+    "description": "Lets the agent create, patch, and retire its own skills through a skill_manage tool, with session-review forks, provenance tiers, soft archive, per-entry rollback, and a sidebar panel."
+  }
+}

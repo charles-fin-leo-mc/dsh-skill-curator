@@ -1,0 +1,131 @@
+# dsh-skill-curator — 本 bundle 插入的插件行。
+#
+# 包名是 dsh-skill-curator；行 id 保持 dsh-skill-manage，这样已安装 profile 的
+# 配置归属不会被改名打断。id 同时是 Settings / Plugin Manager 里这一行的操作
+# 标识；改 id 会让已保存的 config 失去归属，所以它一旦写入 profile 就不要再动。
+- insert:
+    - id: dsh-skill-manage
+      name: dsh-skill-curator
+      config:
+        # 用户级技能根。留空则用 $DSH_HOME/skills（Windows 上通常是
+        # C:\Users\<你的用户名>\.dsh\skills）。改成绝对路径则写死到别处。
+        skillsDir: ''
+        # 是否注入"什么时候该写技能"的引导上下文。关掉后工具仍在，但不会主动提示。
+        guidance: true
+
+        # ── 会话沉淀审查（对齐 hermes 的 creation nudge）────────────────────
+        # 主模型每累计这么多次工具调用，turn 收尾时派生一个后台 agent 读最近
+        # 会话、决定要不要写技能。hermes 默认 10；这里取 15，因为纯读文件/
+        # 查资料的 turn 很少产出值得沉淀的流程，而每次空手而归的 review 也要
+        # 付一个 fork 的钱。（插件的代码默认值同为 15。）
+        creationNudgeInterval: 15
+        # 会话审查总开关。关掉后只有 curator 定时维护，不再自动沉淀。
+        reviewEnabled: true
+        # 会话审查只出报告、不改技能。
+        reviewDryRun: false
+        # 两次会话审查之间的冷却（分钟）。长会话里计数器很快再次攒满，没有冷却
+        # 就会对着同一段对话连审 3~5 轮，把同一个技能越补越肿。
+        reviewCooldownMinutes: 30
+        # 单次审查里，同一个技能最多被改几次。超过就要求审查员合并成一次编辑。
+        reviewMaxWritesPerSkill: 2
+
+        # ── 审查输入的取法 ─────────────────────────────────────────────────
+        # auto   = 短会话走 seed，长会话走蒸馏；seed = 强制全量继承；
+        # distill = 强制蒸馏（只留用户原话、工具名与参数、报错、最终结论）。
+        # 实测 DSH 的 seed 首请求 cacheReadTokens 一直为 0，长会话全量重放
+        # 又贵又容易被大段源码带偏，所以长会话默认蒸馏。
+        reviewInput: auto
+        # 蒸馏输入的上限；超过就只保留最新的高信号行。
+        reviewDistillMaxChars: 20000
+        # auto 模式下，估算 seed 超过这么多 token 就改用蒸馏。
+        reviewDistillAboveTokens: 120000
+        # true = 允许把父会话完整 seed 给子 agent；seed 失败/超预算时按上面的
+        # reviewInput 降级。注意：设为 false 且 input 为 auto 时不再等于关闭审查，
+        # 而是走蒸馏；要关闭审查请用 reviewEnabled: false。
+        reviewSeed: true
+        reviewSeedMaxEvents: 0
+        # 按 token 计（不是字符），与 hermes 的 review input 预算同口径。
+        reviewSeedMaxInputTokens: 800000
+        reviewSeedAttempts: 3
+        reviewSeedRetryDelayMs: 500
+        # 蒸馏不可用时，回退到 harness 自带的压缩摘要 + 最近消息。
+        reviewDegrade: true
+        reviewDegradeMaxMessages: 24
+        # 首次等待审查完成的时间；超时后转后台观察，不阻塞当前 turn。
+        # 后台观察超时也会写一条 timed-out 记录，不再静默消失。
+        reviewWaitMs: 120000
+
+        # ── 辅助模型与每日 Token 熔断 ──────────────────────────────────────
+        # 后台审查与 curator 都会起 agent，默认跟随当前会话模型、真实消耗
+        # token。留空 = 跟随当前会话模型：会话审查的蒸馏/降级方式取父会话最后
+        # 一条 usage 里的模型选择（lib/review.js 的 lastModelSelection），
+        # seeded 方式本来就复用父会话的选择；只有拿不到时才回落到默认模型。
+        # curator 没有父会话，因此走默认模型（agent-default-model）。
+        # 想让后台更便宜，显式填 "provider/model" 或分两个键；也可以只给
+        # 某一路填 review*/curator* 覆盖 aux*。
+        auxProvider: ''
+        auxModel: ''
+        # 只给会话审查/只给 curator 单独指定，覆盖 aux*。
+        reviewProvider: ''
+        reviewModel: ''
+        curatorProvider: ''
+        curatorModel: ''
+        # 审查 + curator 共用的一天 token 上限（UTC 日切）。0 = 不设上限。
+        # 熔断在 pass 启动前检查，settle 后按实际 usage 记账。
+        dailyTokenBudget: 2000000
+
+        # ── 分级审批 ───────────────────────────────────────────────────────
+        # 后台改「自己创建的技能」直接落盘；改「用户手写/导入」或「加载次数
+        # >= reviewStageUseCount 的高频技能」只写入 .curator/pending/，等人在
+        # 面板批准。关闭 = 恢复全自动（靠 ledger 事后撤销）。
+        reviewStaging: true
+        reviewStageUseCount: 8
+
+        # ── 定时维护（Curator）─────────────────────────────────────────────
+        # 总开关。关掉后既不会跑零成本巡检，也不会跑 LLM 复盘。
+        curatorEnabled: true
+        # Phase 2（LLM 合并/重构）默认只出报告：后台静默改库的风险太大，
+        # 想让它真动手再显式改成 false。
+        curatorDryRun: true
+        # 两次 LLM 复盘的最小间隔，小时。hermes 的 curator 默认 168（7 天）。
+        curatorIntervalHours: 168
+        # 需要先空闲多少分钟才动手，免得和你的工作抢时间。
+        curatorMinIdleMinutes: 120
+        # 忽略"有会话在跑"这道闸，仅用于手动测试，平时别开。
+        curatorIgnoreActivity: false
+        # 保留几份 curator 快照；每次可能改库的 curator pass 前自动打一份。
+        # 会话审查改用 ledger（单条变更可撤销），不再抢这个池子。
+        curatorBackupKeep: 5
+
+        # ── Phase 1：零 token 的确定性生命周期 ────────────────────────────
+        # 默认关闭自动纳管：新装插件不会接管用户手写/导入的既有技能。
+        # 打开后，可写根（~/.dsh/skills、<repo>/.dsh/skills）里没有 origin 的
+        # 旧技能会在启动/首次访问时迁成 agent-chat（面板显示「Agent 创建」），
+        # 由插件自己维护；旧文件里的 agent-managed 也折成 agent-chat。
+        # 只读/内置/预设层不在扫描范围。
+        autoManageSkills: false
+        # 明确归用户、永不自动纳管的技能（可选，按名字精确匹配）。
+        userOwnedSkills: []
+        # 只处理 agent 创建的技能；用户所有/外部技能要显式 adopt 才交给 agent。
+        # autoManageSkills: false 时才回到这个旧口径。
+        curatorManage: plugin
+        curatorLifecycle: true
+        lifecycleIntervalHours: 24
+        # 多久没动算 stale（只标注，不移动）。
+        staleAfterDays: 14
+        # 多久没动移入 .archive/（软归档，随时 restore，永不自动硬删）。
+        archiveAfterDays: 30
+        # 新建技能的保护期：这个天数内不参与自动归档。
+        archiveGraceDays: 7
+
+        # ── 变更账本 ───────────────────────────────────────────────────────
+        # 每次写入都记 .curator/ledger/ledger.jsonl（含 before/after 哈希与
+        # 内容寻址 blob），可用 rollback entry=<id> 精确撤销单次变更。
+        ledger: true
+        # 账本上限（字节）。超出后从最旧条目裁起，并清理不再被引用的 blob /
+        # 整包删除备份；0 = 永不裁剪。
+        ledgerMaxBytes: 5000000
+
+        # 启动约 20 秒后跑一次 seed 探针：扫最新会话、挂载再删除一个 fork，
+        # 结果写 .curator/seed-selftest.json。只在调试 seed 路径时打开。
+        seedSelfTest: false

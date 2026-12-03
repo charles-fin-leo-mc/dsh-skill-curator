@@ -1,0 +1,80 @@
+{
+  "name": "dsh-skill-curator",
+  "version": "0.9.0",
+  "type": "module",
+  "description": "让 Agent 自己创建、修补和维护技能：skill_manage 工具 + 会话沉淀审查 + 来源分层、软归档、单条撤销与 Web 控制台。 / Agent-managed skills for DeepSeek Harness.",
+  "license": "MIT",
+  "author": "山岚",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charles-fin-leo-mc/dsh-skill-curator.git"
+  },
+  "homepage": "https://github.com/charles-fin-leo-mc/dsh-skill-curator#readme",
+  "bugs": {
+    "url": "https://github.com/charles-fin-leo-mc/dsh-skill-curator/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "skill",
+    "skills",
+    "agent",
+    "curator",
+    "procedural-memory"
+  ],
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "icon.png",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "docs"
+  ],
+  "scripts": {
+    "test": "node test/selftest.mjs && node test/smoke.mjs && node test/seedpass.mjs && node test/panel.mjs",
+    "test:selftest": "node test/selftest.mjs",
+    "test:smoke": "node test/smoke.mjs",
+    "test:seedpass": "node test/seedpass.mjs",
+    "test:panel": "node test/panel.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    },
+    "compatibility": {
+      "dsh": ">=0.2.0-rc.2 <0.3.0-0 || >=0.2.2-rc.0 <0.3.0-0",
+      "node": ">=22.15.0",
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22.15.0",
+    "dsh": ">=0.2.0-rc.2 <0.3.0-0 || >=0.2.2-rc.0 <0.3.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": ">=3.0.0 <4.0.0"
+  }
+}

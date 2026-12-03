@@ -1,0 +1,58 @@
+# 打 tag 即发版：v0.9.0 这样的 tag 推上来，GitHub Actions 用 OIDC 直接发到 npm。
+#
+# 为什么走这条路：npm 从 2027 年 1 月起不再允许「bypass 2FA 的 granular token」
+# 直接发布，而 trusted publishing 用每次运行现签的短期 OIDC 令牌，没有长期
+# 密钥可泄露，也不会过期。
+#
+# 需要在 npmjs.com 上一次性配置：
+#   Package → Settings → Trusted Publisher → GitHub Actions
+#   Organization or user : charles-fin-leo-mc
+#   Repository           : dsh-skill-curator
+#   Workflow filename    : publish.yml      ← 必须和本文件名完全一致，含 .yml
+#   Allowed actions      : 勾上 "Allow npm publish"（只勾 stage 的话要人工批准）
+#   配置后 2 天内必须完成第一次成功发布，否则该配置会过期作废。
+#
+# 本仓库没有构建步骤：index.js / client.js / lib/ 都是随仓库提交的源码，
+# 所以这里只装 peer 依赖、跑测试、发布。
+
+name: publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  id-token: write # OIDC 换取短期发布令牌，缺这一行会 ENEEDAUTH
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      # tag 与 package.json 版本不一致时直接失败，避免发出一版对不上的包
+      - name: Check tag matches package.json
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(node -p "require('./package.json').version")"
+          echo "tag=$TAG package=$PKG"
+          test "$TAG" = "$PKG"
+
+      # index.js 静态 import 了 peer 依赖 @deepseek-ai/schemastery；CI 里没有
+      # node_modules，不装这一步连入口都加载不了。
+      - name: Install peer dependency
+        run: npm install --no-save --no-package-lock @deepseek-ai/schemastery@3
+
+      - name: Test
+        run: npm test
+
+      - name: Publish
+        run: npm publish

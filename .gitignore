@@ -1,0 +1,28 @@
+# 依赖：本机通常是 link: 挂载，宿主从 profile 解析 @deepseek-ai/schemastery。
+# 版本库里不提交 node_modules。
+node_modules/
+.pnpm-store/
+
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+.idea/
+.vscode/
+*.swp
+
+# 本地发布用的临时物
+*.tgz
+publish-tmp/
+.npm-token
+.npmrc.publish
+.env
+
+# 插件运行期在技能根里生成的维护目录（本仓库不含技能，仅防误提交）
+.curator/
+.dsh/
