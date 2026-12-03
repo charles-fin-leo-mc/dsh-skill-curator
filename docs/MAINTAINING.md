@@ -46,7 +46,7 @@ npm test
 
 ## 截图
 
-`assets/screenshots/` 放 1–8 张 PNG/JPG/WebP，`screenshots.json` 写相对路径数组：
+`assets/screenshots/` 放 1–8 张 PNG/JPG/WebP，**仓库根目录**的 `screenshots.json` 写相对路径数组（目录站只认根目录这个文件，且只认字符串数组，不要包成对象）：
 
 ```json
 [
@@ -61,7 +61,7 @@ awesome-dsh-plugin 等目录从 GitHub 仓库读取截图；换图只推仓库�
 
 ```bash
 # profile 指向本地目录
-# dependencies: "dsh-skill-curator": "link:E:/minimax code/dsh-skill-manage"
+# dependencies: "dsh-skill-curator": "link:/path/to/dsh-skill-curator"
 pnpm install --dir "$env:USERPROFILE/.dsh/profiles/desktop"
 ```
 

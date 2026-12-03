@@ -75,8 +75,6 @@ Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 �
 
 插件页里 README 文档由宿主固定画在配置区前面（`plugins.bundle.config` 没有能越过它的位置参数），所以页头多了一个「设置」按钮，点一下直接跳到表单。
 
-![设置：审查、纳管与 curator 的开关](assets/screenshots/02-settings.png)
-
 - 保存时只提交**这次改动过的字段**，所以你在 A 处改了 X、在 B 处改了 Y，两边都不会互相覆盖；
 - 切回另一处（窗口重新获得焦点）会自动重新读取，不用手动刷新；
 - 同一个字段在两处都改过，就是「后保存的赢」——Host 侧没有版本号，只能如此。

@@ -1,5 +1,10 @@
 # Changelog
 
+## 未发布
+
+- 截图约定对齐社区目录站：`screenshots.json` 移到**仓库根目录**并改成字符串数组（目录站只认这个位置和形状）；删掉与 0.9.x 设置界面不符的旧设置截图，等重截后再加回数组。
+- `docs/MAINTAINING.md` 的本地联调示例去掉本机绝对路径。
+
 ## 0.9.2
 
 - 设置表单里显示今日后台用量（`今日后台用量: 123,456 / 2,000,000 · 3 pass`），和 `dailyTokenBudget` 那一栏在同一处，不用回面板顶上看。数据由 `/skill-manage/config` 的 GET 一并返回，读的是 `.curator/budget.json` 同一份账。
@@ -11,7 +16,7 @@
 - 设置页接回原生位置：向 `plugins.bundle.config` 槽位注册本插件页的设置区（`key` 用包名，与人设卡、kb-layers 同一套做法）。DSH 不会给第三方行自动渲染 `Config` 表单，能力页要插件自己挂。
 - 技能面板右上角「设置」保留为同一份表单的捷径，通过 `/skill-manage/config` 读当前行配置、写回 `configEditor`；保存后插件自动重载。两处是同一份 profile 配置：保存只提交本次改动过的字段，避免一处把另一处刚存的改动覆盖掉；窗口重新获得焦点时无未保存改动就重新读取。
 - 插件页头加「设置」按钮（`plugins.detail.actions`）：README 文档由宿主固定画在配置区之前，`plugins.bundle.config` 没有能越过它的位置参数，因此用一个按钮一键跳到表单。
-- README 加面板与设置两张截图（`assets/screenshots/`，附 `screenshots.json` 元数据）。
+- README 加面板截图（`assets/screenshots/`，根目录 `screenshots.json` 列路径）。
 - README 移除维护者发版说明，迁到 `docs/MAINTAINING.md`；新增 `THIRD_PARTY_NOTICES.md`，注明 hermes-agent（MIT）的参考关系与许可。
 - 面板内部槽位 id 仍是 `skill-manage`，与 Host 路由、插件行 id 保持兼容。
 
