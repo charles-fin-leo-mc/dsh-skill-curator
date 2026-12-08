@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-curator",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "type": "module",
   "description": "让 Agent 自己创建、修补和维护技能：skill_manage 工具 + 会话沉淀审查 + 来源分层、软归档、单条撤销与 Web 控制台。 / Agent-managed skills for DeepSeek Harness.",
   "license": "MIT",

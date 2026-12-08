@@ -85,6 +85,8 @@ window.__ModuleLoader__.load({
         tierUser: '用户手写',
         tierFrontmatter: '改触发词',
         tierStructural: '整篇/删文件',
+        pendingAfter: (id) => `依赖 ${id}`,
+        pendingAfterGone: (id) => `前置 ${id} 已不在`,
         confirmArchive: (name) => `确定把「${name}」移入 .archive？可以 restore 回来。`,
         actionFailed: '操作失败',
         actionDone: '已完成',
@@ -193,6 +195,8 @@ window.__ModuleLoader__.load({
         tierUser: 'user-authored',
         tierFrontmatter: 'trigger fields',
         tierStructural: 'whole body / file',
+        pendingAfter: (id) => `after ${id}`,
+        pendingAfterGone: (id) => `base ${id} is gone`,
         confirmArchive: (name) => `Move "${name}" into .archive? It can be restored.`,
         actionFailed: 'Action failed',
         actionDone: 'Done',
@@ -285,6 +289,12 @@ window.__ModuleLoader__.load({
      * `high-use` / `protected` tiers, so an unknown value is shown as-is
      * instead of being relabelled.
      */
+    /** The readable half of a pending id (`<time36>-<uuid8>`). */
+    function shortPendingId(id) {
+      const at = String(id ?? '').indexOf('-')
+      return at === -1 ? String(id ?? '') : String(id).slice(at + 1)
+    }
+
     function tierLabel(t, tier) {
       if (tier === 'user-authored') return t.tierUser
       if (tier === 'frontmatter') return t.tierFrontmatter
@@ -571,6 +581,11 @@ window.__ModuleLoader__.load({
   border: 1px solid var(--dsw-alias-border-l1);
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
+}
+/* A dependency whose proposal already left the queue: approving this one will fail. */
+.sm-tag-warn {
+  border-color: var(--dsw-alias-state-warning-primary);
+  color: var(--dsw-alias-state-warning-primary);
 }
 .sm-notice {
   margin: 6px 24px 0;
@@ -1223,6 +1238,9 @@ window.__ModuleLoader__.load({
 
       const renderPending = () => {
         if (pending.length === 0) return null
+        // A proposal can be written on top of another one in the same queue; the
+        // marker is what tells the approver which order will land.
+        const queuedIds = new Set(pending.map((record) => record.id))
         return h(
           'section',
           { className: 'sm-section', key: 'pending' },
@@ -1242,6 +1260,15 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'sm-pending-name' }, record.skill),
                 h('span', { className: 'sm-tag' }, record.action),
                 h('span', { className: 'sm-tag' }, tierLabel(t, record.tier)),
+                record.dependsOn === undefined
+                  ? null
+                  : h(
+                      'span',
+                      { className: queuedIds.has(record.dependsOn) ? 'sm-tag' : 'sm-tag sm-tag-warn' },
+                      queuedIds.has(record.dependsOn)
+                        ? t.pendingAfter(shortPendingId(record.dependsOn))
+                        : t.pendingAfterGone(shortPendingId(record.dependsOn)),
+                    ),
                 h('span', { className: 'sm-tag' }, record.actor),
               ),
               h(

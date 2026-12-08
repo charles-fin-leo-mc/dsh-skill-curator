@@ -988,6 +988,53 @@ try {
   const head = await pendingHead(chainRoot, chainFile)
   equals(head, undefined, 'no staged proposal is left for that file')
 
+  console.log('a dependent proposal whose base was rejected says so')
+  const orphanRoot = join(scratch, 'orphan-root')
+  await mkdir(join(orphanRoot, 'skill'), { recursive: true })
+  const orphanFile = join(orphanRoot, 'skill', 'SKILL.md')
+  await writeFile(orphanFile, 'alpha\n', 'utf8')
+  const orphanBase = await stageFileChange(orphanRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: orphanFile,
+    before: 'alpha\n',
+    after: 'beta\n',
+    patch: { oldString: 'alpha', newString: 'beta' },
+    tier: 'user-authored',
+  })
+  const orphanChild = await stageFileChange(orphanRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: orphanFile,
+    before: 'beta\n',
+    after: 'gamma\n',
+    patch: { oldString: 'beta', newString: 'gamma' },
+    dependsOn: orphanBase.id,
+    tier: 'user-authored',
+  })
+  let waitingError = ''
+  try {
+    await applyPending(orphanRoot, orphanChild.id)
+  } catch (error) {
+    waitingError = String(error?.message ?? error)
+  }
+  ok(
+    waitingError.includes(orphanBase.id) && /Approve the earlier pending change/u.test(waitingError),
+    'while the base is still queued, the refusal points at it',
+  )
+  await rejectPending(orphanRoot, orphanBase.id)
+  let orphanedError = ''
+  try {
+    await applyPending(orphanRoot, orphanChild.id)
+  } catch (error) {
+    orphanedError = String(error?.message ?? error)
+  }
+  ok(/no longer in the queue/u.test(orphanedError), 'once the base is rejected, the refusal says the base is gone')
+  equals(await readFile(orphanFile, 'utf8'), 'alpha\n', 'a proposal whose base was rejected never lands')
+  await rejectPending(orphanRoot, orphanChild.id)
+
   const diff = pendingDiff('a\nb\nc', 'a\nB\nc')
   equals(diff.rows.filter((row) => row.kind === '-').length, 1, 'the diff names the removed line')
   equals(diff.rows.filter((row) => row.kind === '+').length, 1, 'the diff names the added line')

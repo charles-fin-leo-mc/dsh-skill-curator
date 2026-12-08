@@ -122,8 +122,21 @@ const payload = {
       actor: 'review',
       path: 'SKILL.md',
       reason: '1 replacement',
+      dependsOn: 'p0',
       at: '2026-12-01T00:00:00.000Z',
       diff: { rows: [{ kind: '+', text: 'new' }], truncated: false },
+    },
+    {
+      id: 'p0',
+      skill: 'demo-skill',
+      action: 'patch',
+      tier: 'user-authored',
+      actor: 'review',
+      path: 'SKILL.md',
+      reason: '1 replacement',
+      dependsOn: 'gone',
+      at: '2026-11-30T00:00:00.000Z',
+      diff: { rows: [{ kind: '-', text: 'old' }], truncated: false },
     },
   ],
   recent: [],
@@ -178,6 +191,8 @@ ok(text.includes('恢复'), 'an archived bundle offers restore')
 ok(text.includes('55 补 / 2 用'), 'a high-churn row carries the churn badge')
 ok(text.includes('待审 1'), 'a pending count is shown on the row')
 ok(text.includes('整篇/删文件'), 'a staged change names its tier in the panel language')
+ok(text.includes('依赖 p0'), 'a chained change names the proposal it was written on')
+ok(text.includes('前置 gone 已不在'), 'a dependency that already left the queue is called out')
 ok(text.includes('session-review-1.md'), 'the report card names the newest report')
 ok(text.includes('RESULT: NO_CHANGE'), 'the latest report body is rendered')
 ok(text.includes('收起'), 'an open preview toggles to its hide label')

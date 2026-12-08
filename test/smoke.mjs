@@ -523,6 +523,30 @@ try {
   equals((await callAction({ action: 'approve', id: chainQueue[0].id })).status, 200, 'the rewrite is approved after it')
   ok((await readFile(chainFile, 'utf8')).includes('Rebuilt'), 'the rewrite is what the file ends up with')
 
+  // The other half of the same question: the base is not approved but rejected.
+  // The dependent proposal then has no text to land on, and the refusal has to
+  // say that instead of blaming the file.
+  console.log('rejecting the base makes the dependent proposal say so')
+  const orphanExec = { agent: { id: 'session-skill-review-chain-2' } }
+  await ctx.tool.execute({ action: 'show', name: laneName }, orphanExec)
+  const orphanPatch = await ctx.tool.execute(
+    { action: 'patch', name: laneName, old_string: 'body', new_string: 'body two' },
+    orphanExec,
+  )
+  ok(orphanPatch.text.includes('pending change'), 'the base patch is staged')
+  const orphanRewrite = await ctx.tool.execute({ action: 'rewrite', name: laneName, content: '# Rewritten again\n' }, orphanExec)
+  ok(orphanRewrite.text.includes('pending change'), 'the rewrite is staged on top of it')
+  const orphanQueue = await listPending(root)
+  const orphanNewest = orphanQueue[0]
+  const orphanOldest = orphanQueue.at(-1)
+  equals(orphanNewest.dependsOn, orphanOldest.id, 'the rewrite records which proposal it was written on')
+  equals((await callAction({ action: 'reject', id: orphanOldest.id })).status, 200, 'the base proposal is rejected')
+  const orphanedApproval = await callAction({ action: 'approve', id: orphanNewest.id })
+  equals(orphanedApproval.status, 400, 'the dependent proposal is refused once its base is gone')
+  ok(orphanedApproval.body.includes('no longer in the queue'), 'the refusal says the base left the queue instead of blaming the file')
+  ok((await readFile(chainFile, 'utf8')).includes('Rebuilt'), 'the live file is untouched')
+  await callAction({ action: 'reject', id: orphanNewest.id })
+
   const pinned = await callAction({ action: 'pin', name: 'handwritten', scope: 'user' })
   equals(pinned.status, 200, 'the panel can pin a skill')
   equals((await readUsageMap()).handwritten?.pinned, true, 'the pin lands in the usage file')

@@ -184,7 +184,7 @@ seeded 与降级路径一律 `tools.restrict({ allow: ['skill_manage'] })`。路
 
 高频（`use_count ≥ reviewStageUseCount`，默认 8）不再逐条拦审批，只在 delete/archive 上保持人类决策：删除/归档没有暂存形态，后台对用户手写或高频技能直接拒绝。`reviewStageUseCount: 0` 是有效值，等于关掉这条保护（不再回退成 8）。
 
-待审记录保存 before/after 两侧，`patch` 另存 `{old_string, new_string, replace_all}`。批准时先做 compare-and-swap；前态已不在时，只要锚点在最新文本里仍唯一，就把 patch 重放到当前内容上（账本 decision 记 `approved (rebased)`）。同一文件的第二条提案以第一条的 `after` 为 `before` 入队，所以按顺序批准必然落地；乱序批准会被拒绝并点名「先批哪一条」，而不是一句说不清的 CAS 失败。
+待审记录保存 before/after 两侧，`patch` 另存 `{old_string, new_string, replace_all}`。批准时先做 compare-and-swap；前态已不在时，只要锚点在最新文本里仍唯一，就把 patch 重放到当前内容上（账本 decision 记 `approved (rebased)`）。同一文件的第二条提案以第一条的 `after` 为 `before` 入队，并记下 `dependsOn`，所以按顺序批准必然落地；拒掉前一条后，后一条若锚点仍唯一就照常重放落地，锚点只在被拒那条的产物里时则拒绝并说明「它基于的那条提案已不在队列」，而不是误报「文件变了」。面板把 `dependsOn` 渲染成「依赖 <短 id>」，前置已不在队列时变警示色。
 
 面板渲染有界行级 diff（公共前后缀裁掉，每行上限 500 字符），提供 Approve / Reject。
 

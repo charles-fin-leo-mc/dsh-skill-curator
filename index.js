@@ -828,14 +828,14 @@ export function apply(ctx, config = {}) {
     if (head === undefined) return { text: liveText, staged: false }
     if (typeof head.after !== 'string') return { text: liveText, staged: false }
     if (head.before !== liveText) return { text: liveText, staged: false }
-    return { text: head.after, staged: true, tier: head.tier }
+    return { text: head.after, staged: true, tier: head.tier, dependsOn: head.id }
   }
 
   /**
    * Put one proposed background edit aside for human approval.
    * @returns the perform() outcome carrying the staged flag.
    */
-  async function queueChange({ root, actor, action, skill, file, before, after, scope, tier, reason, patch }) {
+  async function queueChange({ root, actor, action, skill, file, before, after, scope, tier, reason, patch, dependsOn }) {
     const record = await stageFileChange(root, {
       actor,
       action,
@@ -847,6 +847,7 @@ export function apply(ctx, config = {}) {
       tier,
       reason,
       patch,
+      dependsOn,
     })
     return {
       staged: true,
@@ -1827,6 +1828,7 @@ export function apply(ctx, config = {}) {
               before: base.text,
               after: next,
               patch: { oldString, newString, replaceAll },
+              dependsOn: base.dependsOn,
               scope,
               tier: patchTier ?? base.tier ?? 'user-authored',
               reason: `${occurrences > 1 ? `${occurrences} replacements` : '1 replacement'} in SKILL.md`,
@@ -1881,6 +1883,7 @@ export function apply(ctx, config = {}) {
               file,
               before: base.text,
               after: rendered,
+              dependsOn: base.dependsOn,
               scope,
               tier: rewriteTier ?? base.tier ?? 'user-authored',
               reason: `whole body replaced (${body.trim().length} chars)`,
@@ -1942,6 +1945,7 @@ export function apply(ctx, config = {}) {
               file: target.path,
               before: base.text,
               after: content,
+              dependsOn: base.dependsOn,
               scope,
               tier: supportTier ?? base.tier ?? 'user-authored',
               reason: `${exists ? 'overwrite' : 'new'} ${target.relative}`,
@@ -1986,6 +1990,7 @@ export function apply(ctx, config = {}) {
               file: target.path,
               before: base.text,
               after: null,
+              dependsOn: base.dependsOn,
               scope,
               tier: removeTier ?? base.tier ?? 'user-authored',
               reason: `remove ${target.relative}`,
