@@ -83,7 +83,8 @@ window.__ModuleLoader__.load({
         clean: (n) => `干净加载 ${n}`,
         friction: (n) => `摩擦 ${n}`,
         tierUser: '用户手写',
-        tierUse: '高频使用',
+        tierFrontmatter: '改触发词',
+        tierStructural: '整篇/删文件',
         confirmArchive: (name) => `确定把「${name}」移入 .archive？可以 restore 回来。`,
         actionFailed: '操作失败',
         actionDone: '已完成',
@@ -190,7 +191,8 @@ window.__ModuleLoader__.load({
         clean: (n) => `${n} clean`,
         friction: (n) => `${n} friction`,
         tierUser: 'user-authored',
-        tierUse: 'high-use',
+        tierFrontmatter: 'trigger fields',
+        tierStructural: 'whole body / file',
         confirmArchive: (name) => `Move "${name}" into .archive? It can be restored.`,
         actionFailed: 'Action failed',
         actionDone: 'Done',
@@ -276,6 +278,18 @@ window.__ModuleLoader__.load({
 
     function sourceLabel(t, source) {
       return t.sourceLabels[source] ?? (source === '' ? t.sourceOther : source)
+    }
+
+    /**
+     * Why a staged change is waiting. Legacy records carry the retired
+     * `high-use` / `protected` tiers, so an unknown value is shown as-is
+     * instead of being relabelled.
+     */
+    function tierLabel(t, tier) {
+      if (tier === 'user-authored') return t.tierUser
+      if (tier === 'frontmatter') return t.tierFrontmatter
+      if (tier === 'structural') return t.tierStructural
+      return String(tier ?? '')
     }
 
     /** One short date, or nothing when the stamp is missing or unreadable. */
@@ -1227,7 +1241,7 @@ window.__ModuleLoader__.load({
                 { className: 'sm-pending-title' },
                 h('span', { className: 'sm-pending-name' }, record.skill),
                 h('span', { className: 'sm-tag' }, record.action),
-                h('span', { className: 'sm-tag' }, record.tier === 'user-authored' ? t.tierUser : t.tierUse),
+                h('span', { className: 'sm-tag' }, tierLabel(t, record.tier)),
                 h('span', { className: 'sm-tag' }, record.actor),
               ),
               h(

@@ -29,7 +29,9 @@ const window = {
 }
 
 let failures = 0
+let checks = 0
 function ok(condition, label) {
+  checks += 1
   if (condition) {
     console.log(`  ok    ${label}`)
     return
@@ -116,7 +118,7 @@ const payload = {
       id: 'p1',
       skill: 'demo-skill',
       action: 'patch',
-      tier: 'high-use',
+      tier: 'structural',
       actor: 'review',
       path: 'SKILL.md',
       reason: '1 replacement',
@@ -175,6 +177,7 @@ ok(text.includes('已归档（不在目录里）'), 'the archive section renders
 ok(text.includes('恢复'), 'an archived bundle offers restore')
 ok(text.includes('55 补 / 2 用'), 'a high-churn row carries the churn badge')
 ok(text.includes('待审 1'), 'a pending count is shown on the row')
+ok(text.includes('整篇/删文件'), 'a staged change names its tier in the panel language')
 ok(text.includes('session-review-1.md'), 'the report card names the newest report')
 ok(text.includes('RESULT: NO_CHANGE'), 'the latest report body is rendered')
 ok(text.includes('收起'), 'an open preview toggles to its hide label')
@@ -182,5 +185,5 @@ ok(text.includes('references/a.md'), 'the preview lists supporting files')
 ok(text.includes('巡检'), 'the maintain button renders')
 ok(text.includes('复盘'), 'the review button renders')
 
-console.log(failures === 0 ? '10/10 checks passed' : `${failures} check(s) failed`)
+console.log(failures === 0 ? `${checks}/${checks} checks passed` : `${failures} of ${checks} check(s) failed`)
 process.exitCode = failures === 0 ? 0 : 1

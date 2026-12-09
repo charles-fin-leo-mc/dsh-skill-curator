@@ -464,6 +464,65 @@ try {
   equals(rejected.status, 200, 'the panel can reject a staged change')
   ok(await readFile(handwrittenFile, 'utf8').then((text) => text.includes('v2')), 'rejection leaves the skill unchanged')
 
+  // The reported failure: one review pass proposes two edits to the same
+  // user-authored skill. Nothing is live yet, so both proposals are written
+  // against the same on-disk text; approving the first used to invalidate the
+  // second. The queue now chains them, so both approvals land in order.
+  console.log('two staged proposals for one skill both land')
+  const laneName = 'hand-written-notes'
+  const laneFile = join(root, laneName, 'SKILL.md')
+  const laneV1 = '---\nname: hand-written-notes\ndescription: "Use when testing the staging queue"\n---\n\nalpha\n\nomega\n'
+  await mkdir(join(root, laneName), { recursive: true })
+  await writeFile(laneFile, laneV1, 'utf8')
+  const laneExec = { agent: { id: 'session-skill-review-lane-1' } }
+  await ctx.tool.execute({ action: 'show', name: laneName }, laneExec)
+  const laneFirst = await ctx.tool.execute(
+    { action: 'patch', name: laneName, old_string: 'alpha', new_string: 'alpha two' },
+    laneExec,
+  )
+  const laneSecond = await ctx.tool.execute(
+    { action: 'patch', name: laneName, old_string: 'omega', new_string: 'omega two' },
+    laneExec,
+  )
+  ok(
+    laneFirst.text.includes('pending change') && laneSecond.text.includes('pending change'),
+    'both edits are staged',
+  )
+  equals(await readFile(laneFile, 'utf8'), laneV1, 'staging twice leaves the live file alone')
+  const laneQueue = await listPending(root)
+  equals(laneQueue.length, 2, 'both proposals are on disk')
+  equals(laneQueue[0].before, laneQueue[1].after, 'the newer proposal is based on the older one, not on the stale file')
+  const laneOldest = laneQueue[1]
+  const laneNewest = laneQueue[0]
+  equals((await callAction({ action: 'approve', id: laneOldest.id })).status, 200, 'the first proposal is approved')
+  equals((await callAction({ action: 'approve', id: laneNewest.id })).status, 200, 'the second proposal is approved instead of failing')
+  const laneText = await readFile(laneFile, 'utf8')
+  ok(laneText.includes('alpha two') && laneText.includes('omega two'), 'both edits end up in the live file')
+
+  // A rewrite cannot be replayed onto text it did not see, so approving it
+  // before the patch it was based on has to name the change that comes first.
+  console.log('an out-of-order approval names the change to approve first')
+  const chainFile = join(root, laneName, 'SKILL.md')
+  const chainV1 = '---\nname: hand-written-notes\ndescription: "Use when testing the staging queue"\n---\n\nalpha\n'
+  await writeFile(chainFile, chainV1, 'utf8')
+  const chainExec = { agent: { id: 'session-skill-review-chain-1' } }
+  await ctx.tool.execute({ action: 'show', name: laneName }, chainExec)
+  const chainPatch = await ctx.tool.execute(
+    { action: 'patch', name: laneName, old_string: 'alpha', new_string: 'alpha two' },
+    chainExec,
+  )
+  ok(chainPatch.text.includes('pending change'), 'the patch is staged')
+  const chainRewrite = await ctx.tool.execute({ action: 'rewrite', name: laneName, content: '# Rebuilt\n\nbody\n' }, chainExec)
+  ok(chainRewrite.text.includes('pending change'), 'the rewrite is staged on top of the patch')
+  const chainQueue = await listPending(root)
+  const chainOldest = chainQueue.at(-1)
+  const outOfOrder = await callAction({ action: 'approve', id: chainQueue[0].id })
+  equals(outOfOrder.status, 400, 'approving the rewrite first is refused')
+  ok(outOfOrder.body.includes(chainOldest.id), 'the refusal names the change to approve first')
+  equals((await callAction({ action: 'approve', id: chainOldest.id })).status, 200, 'the patch is approved')
+  equals((await callAction({ action: 'approve', id: chainQueue[0].id })).status, 200, 'the rewrite is approved after it')
+  ok((await readFile(chainFile, 'utf8')).includes('Rebuilt'), 'the rewrite is what the file ends up with')
+
   const pinned = await callAction({ action: 'pin', name: 'handwritten', scope: 'user' })
   equals(pinned.status, 200, 'the panel can pin a skill')
   equals((await readUsageMap()).handwritten?.pinned, true, 'the pin lands in the usage file')
@@ -699,6 +758,124 @@ try {
   const disabled = await runSessionReview(ctx2, { root, home, parentSessionId: sessionId, seedEnabled: false })
   equals(disabled.started, false, 'a disabled review does not start')
   equals(forksCreated, 2, 'a disabled review creates no child')
+
+  // --------------------------------------------- risk tiers, not popularity ----
+  // A heavily used skill that the agent maintains is the one that collects
+  // small corrections; gating each one on a human click does not protect it.
+  // What does need a human is the shape of the skill.
+  console.log('a heavily used managed skill keeps taking patches, but not rewrites')
+  const hotRoot = await mkdtemp(join(tmpdir(), 'skill-manage-hot-'))
+  const hotCtx = {
+    logger: { info() {}, warn() {}, error() {} },
+    tools: {
+      register(tool) {
+        hotCtx.tool = tool
+      },
+    },
+    systemPrompt: { context() {} },
+    effect(fn) {
+      const dispose = fn()
+      return () => {
+        if (typeof dispose === 'function') dispose()
+      }
+    },
+    on() {
+      return () => {}
+    },
+    get(name) {
+      return name === 'webServer' ? server : undefined
+    },
+  }
+  apply(hotCtx, { skillsDir: hotRoot, curatorEnabled: false, guidance: false, reviewStageUseCount: 8 })
+  await hotCtx.tool.execute(
+    { action: 'create', name: 'hot-skill', description: 'Use when checking the hot-skill rule', content: 'Step one.' },
+    {},
+  )
+  const setUseCount = async (target, name, count) => {
+    const usagePath = join(target, '.usage.json')
+    const map = JSON.parse(await readFile(usagePath, 'utf8').catch(() => '{}'))
+    map[name] = { ...(map[name] ?? {}), use_count: count }
+    await writeFile(usagePath, JSON.stringify(map, null, 2), 'utf8')
+  }
+  await setUseCount(hotRoot, 'hot-skill', 9)
+  const hotExec = { agent: { id: 'session-skill-review-hot-1' } }
+  await hotCtx.tool.execute({ action: 'show', name: 'hot-skill' }, hotExec)
+  const hotPatch = await hotCtx.tool.execute(
+    { action: 'patch', name: 'hot-skill', old_string: 'Step one.', new_string: 'Step one updated.' },
+    hotExec,
+  )
+  ok(hotPatch.text.includes('Patched'), 'an incremental patch to a heavily used managed skill lands directly')
+  equals((await listPending(hotRoot)).length, 0, 'no approval is queued for an incremental patch')
+  await hotCtx.tool.execute({ action: 'show', name: 'hot-skill' }, hotExec)
+  const hotRewrite = await hotCtx.tool.execute({ action: 'rewrite', name: 'hot-skill', content: '# Rebuilt\n\nbody\n' }, hotExec)
+  ok(hotRewrite.text.includes('pending change'), 'a whole-body rewrite of that skill is still proposed')
+  const hotQueue = await listPending(hotRoot)
+  equals(hotQueue[0]?.tier, 'structural', 'the tier names the structural edit')
+  ok(
+    (await readFile(join(hotRoot, 'hot-skill', 'SKILL.md'), 'utf8')).includes('Step one updated.'),
+    'the staged rewrite did not touch the live file',
+  )
+  equals((await callAction({ action: 'reject', id: hotQueue[0].id })).status, 200, 'the rewrite proposal can be rejected')
+  // A fresh review session: one pass may touch a single skill only twice.
+  const hotExec2 = { agent: { id: 'session-skill-review-hot-2' } }
+  await hotCtx.tool.execute({ action: 'show', name: 'hot-skill' }, hotExec2)
+  const triggerPatch = await hotCtx.tool.execute(
+    {
+      action: 'patch',
+      name: 'hot-skill',
+      old_string: 'description: "Use when checking the hot-skill rule"',
+      new_string: 'description: "Use when verifying the hot-skill rule"',
+    },
+    hotExec2,
+  )
+  ok(triggerPatch.text.includes('pending change'), 'a patch that rewrites the description is proposed, not applied')
+  const triggerQueue = await listPending(hotRoot)
+  equals(triggerQueue[0]?.tier, 'frontmatter', 'the tier names the trigger-field edit')
+  equals((await callAction({ action: 'reject', id: triggerQueue[0].id })).status, 200, 'the trigger patch can be rejected')
+  let hotDelete = ''
+  try {
+    await hotCtx.tool.execute({ action: 'delete', name: 'hot-skill' }, { agent: { id: 'session-skill-review-hot-3' } })
+  } catch (error) {
+    hotDelete = String(error?.message ?? error)
+  }
+  ok(/human decision/u.test(hotDelete), 'a background pass may not delete a heavily used skill')
+  ok(await readFile(join(hotRoot, 'hot-skill', 'SKILL.md'), 'utf8').then((text) => text.includes('Step one updated.')), 'the refused delete left the skill in place')
+
+  console.log('reviewStageUseCount: 0 disables the high-use guard instead of falling back to 8')
+  const zeroRoot = await mkdtemp(join(tmpdir(), 'skill-manage-zero-'))
+  const zeroCtx = {
+    logger: { info() {}, warn() {}, error() {} },
+    tools: {
+      register(tool) {
+        zeroCtx.tool = tool
+      },
+    },
+    systemPrompt: { context() {} },
+    effect(fn) {
+      const dispose = fn()
+      return () => {
+        if (typeof dispose === 'function') dispose()
+      }
+    },
+    on() {
+      return () => {}
+    },
+    get() {
+      return undefined
+    },
+  }
+  apply(zeroCtx, { skillsDir: zeroRoot, curatorEnabled: false, guidance: false, reviewStageUseCount: 0 })
+  await zeroCtx.tool.execute(
+    { action: 'create', name: 'hot-skill', description: 'Use when checking the zero threshold', content: 'Step one.' },
+    {},
+  )
+  await setUseCount(zeroRoot, 'hot-skill', 9)
+  const zeroExec = { agent: { id: 'session-skill-review-zero-1' } }
+  await zeroCtx.tool.execute({ action: 'show', name: 'hot-skill' }, zeroExec)
+  const zeroDelete = await zeroCtx.tool.execute({ action: 'delete', name: 'hot-skill' }, zeroExec)
+  ok(zeroDelete.text.includes('Deleted'), 'the threshold set to 0 is honoured, so the background delete goes through')
+  await rm(hotRoot, { recursive: true, force: true })
+  await rm(zeroRoot, { recursive: true, force: true })
 } finally {
   if (previousDSHHome === undefined) delete process.env.DSH_HOME
   else process.env.DSH_HOME = previousDSHHome

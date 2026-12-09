@@ -176,12 +176,15 @@ seeded 与降级路径一律 `tools.restrict({ allow: ['skill_manage'] })`。路
 
 ## 7. 分级暂存审批
 
-`reviewStaging: true`（默认）时，后台 fork 的写入分两档：
+`reviewStaging: true`（默认）时，拦截条件看的是**改动形状**，不是技能有多常用：
 
-- 改自己创建且 `use_count < reviewStageUseCount`（默认 8）的技能 → 直接落盘，靠 ledger 兜底；
-- 改用户手写/导入的技能，或高频使用（≥ 阈值）的技能 → 只写 `.curator/pending/<id>.json`，live 文件不动。
+- 改用户手写/导入的技能（`origin` 不是插件来源）→ 一律只写 `.curator/pending/<id>.json`，live 文件不动；
+- 改 Agent 纳管技能的普通 `patch`（没碰 `name` / `description` / `when_to_use`）→ 直接落盘，靠 ledger 单条撤销兜底；
+- 整篇 `rewrite`、`remove_file`、以及改触发词的 `patch` → 进 pending 等批准，因为这三类会静默改变技能何时被加载。
 
-待审记录保存 before/after 两侧，批准时做 compare-and-swap：期间技能被改过，批准被拒绝而不是覆盖新内容。删除/归档没有暂存形态，所以后台对用户手写/高频技能执行 delete/archive 直接拒绝。
+高频（`use_count ≥ reviewStageUseCount`，默认 8）不再逐条拦审批，只在 delete/archive 上保持人类决策：删除/归档没有暂存形态，后台对用户手写或高频技能直接拒绝。`reviewStageUseCount: 0` 是有效值，等于关掉这条保护（不再回退成 8）。
+
+待审记录保存 before/after 两侧，`patch` 另存 `{old_string, new_string, replace_all}`。批准时先做 compare-and-swap；前态已不在时，只要锚点在最新文本里仍唯一，就把 patch 重放到当前内容上（账本 decision 记 `approved (rebased)`）。同一文件的第二条提案以第一条的 `after` 为 `before` 入队，所以按顺序批准必然落地；乱序批准会被拒绝并点名「先批哪一条」，而不是一句说不清的 CAS 失败。
 
 面板渲染有界行级 diff（公共前后缀裁掉，每行上限 500 字符），提供 Approve / Reject。
 
@@ -247,7 +250,7 @@ Client 注册 `sidebar.panellist`（只给图标）与 `main`（key 与图标 id
 | `lib/lifecycle.js` | 软归档 / 恢复 / 生命周期计划 |
 | `lib/ledger.js` | 单条账本与回滚 |
 | `lib/backup.js` | 快照与整库恢复 |
-| `lib/pending.js` | 分级暂存与 compare-and-swap |
+| `lib/pending.js` | 分级暂存、patch 重放与 compare-and-swap |
 | `lib/budget.js` | 每日 token 熔断 |
 | `lib/recall.js` / `regression.js` | 召回诊断、回归提示 |
 | `lib/seed-probe.js` | 启动探针 |
@@ -279,8 +282,8 @@ Client 注册 `sidebar.panellist`（只给图标）与 `main`（key 与图标 id
 | `reviewProvider` / `reviewModel` | `''` | 只给会话审查，覆盖 aux |
 | `curatorProvider` / `curatorModel` | `''` | 只给 curator，覆盖 aux |
 | `dailyTokenBudget` | `2000000` | 审查 + curator 的 UTC 日 token 上限；0 = 不限 |
-| `reviewStaging` | `true` | 用户/高频技能的改动先进 pending |
-| `reviewStageUseCount` | `8` | 加载次数达到它就算高频 |
+| `reviewStaging` | `true` | 用户手写技能与改变形状的编辑先进 pending |
+| `reviewStageUseCount` | `8` | 达到它算高频，只挡后台 delete/archive；`0` = 关掉 |
 | `curatorEnabled` | `true` | 空闲时自动跑库维护 |
 | `curatorDryRun` | `true` | Phase 2 只出报告 |
 | `curatorIntervalHours` | `168` | 两次 LLM 复盘的间隔 |
@@ -312,7 +315,7 @@ Client 注册 `sidebar.panellist`（只给图标）与 `main`（key 与图标 id
 | 写入前置 | 服务端强制 read-before-write | `show` 标记 + patch/rewrite/覆盖/删除硬拒绝 |
 | 完成证据 | 成功工具动作摘要 | 真实动作或 surveyed `NO_CHANGE`，否则 invalid 并重试 |
 | 创建触发（第三层） | Curator 168 小时 + 2 小时空闲 | 同形态、同默认值 |
-| 写入治理 | `write_approval` 暂存审批 | 分级暂存：用户/高频进 pending；Agent 自建低频直接落盘 |
+| 写入治理 | `write_approval` 暂存审批 | 分级暂存：用户手写、整篇重写、删文件、改触发词进 pending；已纳管技能的普通 patch 直接落盘 |
 | 生命周期 | Curator 定时归档 + pin | 零 token Phase 1 + `.archive/` + pin/lock；Phase 2 默认只报告 |
 | 变更撤销 | 每次变更进 ledger | 同形态 + 内容寻址 blob + `rollback entry=<id>` |
 | 中途可见 | 下一条消息带增量 note | 每次 `agent/pre-step` 重算后整份替换 catalog |
@@ -347,8 +350,9 @@ DSH 比 hermes 省事的地方：目录以 user message 形式注入，本来就
 | 账本上限 | 裁最旧条目并清理孤立 blob / trash |
 | 审查工具面 | seeded 与降级都只保留 `skill_manage` |
 | 审查超时 | sidecar 从 `running` 覆写成 `finished` / `timed-out` |
-| 分级审批 | 用户/高频技能的后台编辑进 pending，live 不动 |
-| 审批 CAS | 等待期间被改过，批准被拒 |
+| 分级审批 | 用户手写与改变形状的编辑进 pending，live 不动；已纳管技能的普通 patch 直接落盘 |
+| 审批重放 | 同一技能两条提案按顺序批准都落地；乱序批准点名先批哪条 |
+| 审批 CAS | 等待期间被改过、无法重放时批准被拒；patch 锚点仍唯一则重放 |
 | clean / friction | 加载后编辑记 friction；turn 收尾未编辑记 clean |
 | 高 churn | `patch ≥ 10 && use ≤ 2` 进 `status` 点名 |
 

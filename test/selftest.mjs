@@ -32,7 +32,7 @@ import { lastPassAt, recordDelivery, sumUsageEvents } from '../lib/curator.js'
 import { buildDegradedReview, buildSessionSeed, estimateSeedTokens, extractTranscript, isPluginSessionId, lastCompactionSummary, lastModelSelection, passModelSelection, readSessionEvents, renderReviewPrompt, reviewReportPath, SEED_TOKEN_BUDGET, shouldStartReview } from '../lib/review.js'
 import { buildDistilledReview, summarizeArguments } from '../lib/distill.js'
 import { budgetStatus, spendBudget } from '../lib/budget.js'
-import { applyPending, listPending, pendingDiff, rejectPending, stageFileChange } from '../lib/pending.js'
+import { applyPending, listPending, pendingDiff, pendingHead, rejectPending, stageFileChange } from '../lib/pending.js'
 import { catalogCost, diagnoseRecall } from '../lib/recall.js'
 import { regressionRows } from '../lib/regression.js'
 import { parseReviewOutcome } from '../lib/review-result.js'
@@ -887,6 +887,107 @@ try {
   await rejectPending(pendingRoot, stagedSecond.id)
   equals((await readFile(pendingFile, 'utf8')), 'newer', 'rejection leaves the live file alone')
   ok((await listPending(pendingRoot)).length === 0, 'a rejected proposal leaves the queue')
+
+  console.log('a staged patch is replayed when its exact before-state is gone')
+  const replayRoot = join(scratch, 'replay-root')
+  await mkdir(join(replayRoot, 'skill'), { recursive: true })
+  const replayFile = join(replayRoot, 'skill', 'SKILL.md')
+  const replayV1 = 'line one\nline two\nline three\n'
+  await writeFile(replayFile, replayV1, 'utf8')
+  // Two proposals from the same pass, both written against replayV1, exactly
+  // what the queue produces when nothing is live yet.
+  const replayFirst = await stageFileChange(replayRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: replayFile,
+    before: replayV1,
+    after: replayV1.replace('line one', 'LINE ONE'),
+    patch: { oldString: 'line one', newString: 'LINE ONE' },
+    tier: 'user-authored',
+  })
+  const replaySecond = await stageFileChange(replayRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: replayFile,
+    before: replayV1,
+    after: replayV1.replace('line three', 'LINE THREE'),
+    patch: { oldString: 'line three', newString: 'LINE THREE', replaceAll: true },
+    tier: 'user-authored',
+  })
+  await applyPending(replayRoot, replayFirst.id)
+  const replayed = await applyPending(replayRoot, replaySecond.id)
+  equals(replayed.rebased, true, 'the second approval is reported as rebased')
+  equals(
+    await readFile(replayFile, 'utf8'),
+    'LINE ONE\nline two\nLINE THREE\n',
+    'both patches landed even though the second was based on the old text',
+  )
+
+  console.log('a replay that would land twice is refused, not guessed')
+  const ambiguousFile = join(replayRoot, 'skill', 'SKILL.md')
+  const ambiguousBase = await readFile(ambiguousFile, 'utf8')
+  const ambiguous = await stageFileChange(replayRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: ambiguousFile,
+    before: ambiguousBase,
+    after: `${ambiguousBase}tail\n`,
+    patch: { oldString: 'line two', newString: 'line two (edited)' },
+    tier: 'user-authored',
+  })
+  // The anchor is now ambiguous in the live text: two places would change.
+  await writeFile(ambiguousFile, `${ambiguousBase}line two\n`, 'utf8')
+  let ambiguousError = ''
+  try {
+    await applyPending(replayRoot, ambiguous.id)
+  } catch (error) {
+    ambiguousError = String(error?.message ?? error)
+  }
+  ok(/changed while this proposal waited/u.test(ambiguousError), 'an ambiguous replay is refused')
+  await rejectPending(replayRoot, ambiguous.id)
+
+  console.log('approving a dependent proposal names the one that comes first')
+  const chainRoot = join(scratch, 'chain-root')
+  await mkdir(join(chainRoot, 'skill'), { recursive: true })
+  const chainFile = join(chainRoot, 'skill', 'SKILL.md')
+  await writeFile(chainFile, 'body\n', 'utf8')
+  const chainPatch = await stageFileChange(chainRoot, {
+    actor: 'review',
+    action: 'patch',
+    skill: 'skill',
+    file: chainFile,
+    before: 'body\n',
+    after: 'body two\n',
+    patch: { oldString: 'body', newString: 'body two' },
+    tier: 'user-authored',
+  })
+  const chainRewrite = await stageFileChange(chainRoot, {
+    actor: 'review',
+    action: 'rewrite',
+    skill: 'skill',
+    file: chainFile,
+    before: 'body two\n',
+    after: '# Rewritten\n',
+    tier: 'structural',
+  })
+  let orderError = ''
+  try {
+    await applyPending(chainRoot, chainRewrite.id)
+  } catch (error) {
+    orderError = String(error?.message ?? error)
+  }
+  ok(orderError.includes(chainPatch.id), 'the refusal names the earlier pending id')
+  await applyPending(chainRoot, chainPatch.id)
+  await applyPending(chainRoot, chainRewrite.id)
+  equals(await readFile(chainFile, 'utf8'), '# Rewritten\n', 'in order, both land')
+  equals((await listPending(chainRoot)).length, 0, 'the queue is empty afterwards')
+
+  const head = await pendingHead(chainRoot, chainFile)
+  equals(head, undefined, 'no staged proposal is left for that file')
+
   const diff = pendingDiff('a\nb\nc', 'a\nB\nc')
   equals(diff.rows.filter((row) => row.kind === '-').length, 1, 'the diff names the removed line')
   equals(diff.rows.filter((row) => row.kind === '+').length, 1, 'the diff names the added line')

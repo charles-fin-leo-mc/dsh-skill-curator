@@ -1,9 +1,16 @@
 # Changelog
 
-## 未发布
+## 0.10.0
 
+待审批链路的两处确定性缺陷，都是「一条前台可见、另一条静默丢功能」的类型：
+
+- 修复「批准一条，同一技能的下一条就批不了」：暂存记录除了 before/after，`patch` 现在另存 `{old_string, new_string, replace_all}`。批准时前态已不在，只要锚点在最新文本里仍唯一就把 patch 重放到当前内容上（账本 decision 记 `approved (rebased)`）；锚点消失或变得不唯一仍然拒绝，不猜。同一文件的后一条提案以第一条的 `after` 作为 `before` 入队，所以按顺序批准必然落地，乱序批准会点名「先批哪一条」。
+- 分级审批从「是否高频」改成「改动形状」：已纳管技能（`agent-chat` / `adopted` 等）的普通 `patch` 直接落盘，靠账本单条 Undo 兜底；只有整篇 `rewrite`、`remove_file`、以及改 `name` / `description` / `when_to_use` 的 `patch` 才进 pending。用户手写/导入技能照旧全量进 pending。高频（`use_count ≥ reviewStageUseCount`）不再逐条拦审批，只保留 delete/archive 的人类决策，回退到干净的 `user` / `agent` 两态，没有新增状态或徽标。
+- 修复 `reviewStageUseCount: 0` 被静默回退成 `8`：现在 `0` 是有效值，等于关掉高频保护。
+- 面板的待审条目按新分级显示「用户手写 / 改触发词 / 整篇·删文件」，旧的 `high-use` 记录原样显示而不是被重新贴标签。
 - 截图约定对齐社区目录站：`screenshots.json` 移到**仓库根目录**并改成字符串数组（目录站只认这个位置和形状）；删掉与 0.9.x 设置界面不符的旧设置截图，等重截后再加回数组。
 - `docs/MAINTAINING.md` 的本地联调示例去掉本机绝对路径。
+- 回归测试覆盖：同技能两条提案连续批准、锚点歧义拒绝、乱序批准点名、已纳管高频技能吃 patch 但拒 rewrite、改触发词的 patch 进待审、阈值 `0` 生效。
 
 ## 0.9.2
 

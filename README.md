@@ -110,7 +110,7 @@ Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 �
 
 **写前必须读过。** `patch` / `rewrite` / 覆盖或删除附属文件，必须在本轮先用 `show` 读过精确目标；完成后只认「成功的技能动作」或「调查后明确 `RESULT: NO_CHANGE`」。
 
-**改不动的会进待审。** `reviewStaging: true` 时，后台改「用户手写/导入」或「高频使用（≥ `reviewStageUseCount`）」的技能只写 `.curator/pending/`，live 文件不动，等面板 Approve / Reject。删除/归档对这类技能直接拒绝，必须由人来做。
+**会改变技能形状的改动进待审。** `reviewStaging: true` 时，后台改「用户手写/导入」的技能只写 `.curator/pending/`，live 文件不动，等面板 Approve / Reject；已纳管技能的普通 `patch` 直接落盘（账本可单条撤销），只有整篇 `rewrite`、`remove_file`、以及改 `name` / `description` / `when_to_use` 的 `patch` 才排队等批准。删除/归档对用户手写或高频技能直接拒绝，必须由人来做。
 
 **每次写入可撤销。** 账本 `.curator/ledger/ledger.jsonl` 记 `actor / action / skill / before-after sha256`，文本进内容寻址 blob；`rollback entry=<id>` 只撤销那一条。整库状态另有快照。
 
@@ -131,7 +131,7 @@ Pin / Unpin · Lock / Unlock · Adopt / Unadopt · Archive / Restore · 预览 �
 | `reviewInput` | `auto` | `auto` / `seed` / `distill` |
 | `auxProvider` / `auxModel` | 空 | 后台模型；空 = 跟随会话模型 |
 | `dailyTokenBudget` | `2000000` | 每日 token 上限；`0` = 不限 |
-| `reviewStaging` | `true` | 用户/高频技能的改动先进待审 |
+| `reviewStaging` | `true` | 用户手写技能、整篇重写/删文件/改触发词的改动先进待审 |
 | `autoManageSkills` | `false` | 是否自动纳管无 `origin` 的既有技能 |
 | `curatorEnabled` | `true` | 空闲时自动巡检 / 复盘 |
 | `curatorDryRun` | `true` | LLM 复盘只报告 |

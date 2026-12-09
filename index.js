@@ -62,7 +62,7 @@ import { mutateUsageFile, readUsageFile } from './lib/usagefile.js'
 import { runCurator, startCuratorSchedule } from './lib/curator.js'
 import { isPluginSessionId, runSessionReview, shouldStartReview } from './lib/review.js'
 import { budgetStatus } from './lib/budget.js'
-import { applyPending, listPending, rejectPending, stageFileChange } from './lib/pending.js'
+import { applyPending, listPending, pendingHead, rejectPending, stageFileChange } from './lib/pending.js'
 import { catalogCost, diagnoseRecall } from './lib/recall.js'
 import { regressionRows } from './lib/regression.js'
 import { runSeedSelfTest } from './lib/seed-probe.js'
@@ -295,7 +295,7 @@ export const Config = z.object({
   reviewStaging: z
     .boolean()
     .default(true)
-    .description('后台改「用户手写/高频」技能时先进 .curator/pending/，等面板批准。 / Stage edits to human-authored or heavily used skills for approval.'),
+    .description('后台改「用户手写」技能，或整篇重写 / 删支撑文件 / 改 name·description·when_to_use 时，先进 .curator/pending/，等面板批准；已纳管技能的普通补丁直接落盘，靠账本撤销。 / Stage user-authored skills and shape-changing edits for approval; incremental patches to agent-managed skills land directly and stay undoable from the ledger.'),
   autoManageSkills: z
     .boolean()
     .default(false)
@@ -478,13 +478,16 @@ export function apply(ctx, config = {}) {
   const dailyTokenBudget = Number.isFinite(dailyBudgetSetting) && dailyBudgetSetting >= 0 ? dailyBudgetSetting : 2_000_000
 
   // ── staged approvals ────────────────────────────────────────────────────
-  // A background pass may edit its own skills directly; a human-authored or
-  // heavily used skill is proposed instead. The same tier rule applies to the
-  // curator, which is the case `curatorManage: plugin` does not cover after an
-  // explicit adopt.
+  // A background pass may edit its own skills directly; a human-authored skill,
+  // or an edit that redefines an agent-managed skill's shape (whole-body
+  // rewrite, removed supporting file, changed trigger fields), is proposed
+  // instead. The same rule applies to the curator, which is the case
+  // `curatorManage: plugin` does not cover after an explicit adopt.
   const reviewStaging = config?.reviewStaging !== false
   const stageUseSetting = Number(config?.reviewStageUseCount ?? 8)
-  const reviewStageUseCount = Number.isFinite(stageUseSetting) && stageUseSetting > 0 ? Math.floor(stageUseSetting) : 8
+  // 0 is a meaningful value (the high-use guard is off), so it must not fall
+  // back to the default: only a non-numeric setting does.
+  const reviewStageUseCount = Number.isFinite(stageUseSetting) && stageUseSetting >= 0 ? Math.floor(stageUseSetting) : 8
   const reviewCounters = new Map()
   const reviewsRunning = new Set()
   const reviewLastRun = new Map()
@@ -683,14 +686,16 @@ export function apply(ctx, config = {}) {
     }
     // Deleting or archiving a protected/high-use skill is a human decision.
     // Edits can be staged; removal has no staged form, so it is refused outright
-    // for a background pass rather than relying on the prompt.
+    // for a background pass rather than relying on the prompt. This stays
+    // separate from the staging tier: staging is about how much an edit
+    // redefines the skill, while removal is about whether anything is left.
     if (
       (actor === 'review' || actor === 'curator') &&
       (action === 'delete' || action === 'archive') &&
-      protectionTier(entry) !== undefined
+      (!isManagedOrigin(entry) || isHighUse(entry))
     ) {
       throw new Error(
-        `${action} of "${name}" is a human decision: a background pass may propose edits, but removing a user-authored or high-use skill is not automatic. Ask the user to run it.`,
+        `${action} of "${name}" is a human decision: a background pass may propose edits, but removing a user-authored or heavily used skill is not automatic. Ask the user to run it.`,
       )
     }
     if (action !== 'create' && actor === 'curator' && curatorManage !== 'all' && !isManagedOrigin(entry, curatorManage)) {
@@ -757,31 +762,80 @@ export function apply(ctx, config = {}) {
   }
 
   /**
-   * Which protected tier a background edit would touch, if any.
-   *
-   * The tier is deliberately about ownership and blast radius, not quality:
-   * a user-authored skill cannot be reconstructed from a review report, and a
-   * heavily used skill is load-bearing in sessions this pass cannot see.
+   * A skill that has been loaded this many times is load-bearing: sessions this
+   * pass cannot see depend on it. 0 disables the threshold entirely.
    */
-  function protectionTier(entry) {
-    const pluginOwned = isManagedOrigin(entry)
-    if (!pluginOwned) return 'user-authored'
-    if ((entry?.use_count ?? 0) >= reviewStageUseCount) return 'high-use'
+  function isHighUse(entry) {
+    return reviewStageUseCount > 0 && (entry?.use_count ?? 0) >= reviewStageUseCount
+  }
+
+  /**
+   * Why a background edit of this skill must be reviewed before it lands.
+   *
+   * The tier is about who wrote the skill and how much the edit can redefine
+   * it — never about popularity. A heavily loaded skill that the agent itself
+   * maintains is exactly the one that accumulates small corrections all day;
+   * gating every paragraph on a human click does not protect it, it trains the
+   * user to approve without reading. What does need a human is the shape of the
+   * skill: a whole-body rewrite, a removed supporting file, or a patch to the
+   * trigger fields, because those silently change when the skill loads.
+   *
+   * @param entry - the usage row.
+   * @param action - the requested action.
+   * @param facts - `frontmatter`: the patch changes name/description/when_to_use.
+   */
+  function protectionTier(entry, action, facts = {}) {
+    if (!isManagedOrigin(entry)) return 'user-authored'
+    if (action === 'rewrite' || action === 'remove_file') return 'structural'
+    if (action === 'patch' && facts.frontmatter === true) return 'frontmatter'
     return undefined
   }
 
-  function shouldStage(actor, action, entry) {
-    if (!reviewStaging) return false
-    if (actor !== 'review' && actor !== 'curator') return false
-    if (action !== 'patch' && action !== 'rewrite' && action !== 'write_file' && action !== 'remove_file') return false
-    return protectionTier(entry) !== undefined
+  /**
+   * Whether this call is a background pass that must respect the staging gate.
+   *
+   * A direct tool call (the user's own turn, or the agent acting on an explicit
+   * request) is never staged: the person in the loop is already the person
+   * asking.
+   */
+  function backgroundEditStaging(actor) {
+    return reviewStaging && (actor === 'review' || actor === 'curator')
+  }
+
+  /**
+   * The text a background edit should be computed against.
+   *
+   * Staged proposals never touch the live file, so a second edit in the same
+   * pass would be written against bytes that the first proposal is going to
+   * replace. Reading through the newest proposal for this file keeps the queue
+   * ordered: each record's before-state is the previous record's after-state,
+   * and approving them in order always lands.
+   *
+   * @param root - the skills root.
+   * @param file - the file about to be written.
+   * @param liveText - what is on disk right now.
+   * @returns the text to compute from, whether it came from a proposal, and the
+   *   tier that proposal was queued under.
+   */
+  async function stagedBaseText(root, file, liveText) {
+    if (!reviewStaging) return { text: liveText, staged: false }
+    let head
+    try {
+      head = await pendingHead(root, file)
+    } catch {
+      return { text: liveText, staged: false }
+    }
+    if (head === undefined) return { text: liveText, staged: false }
+    if (typeof head.after !== 'string') return { text: liveText, staged: false }
+    if (head.before !== liveText) return { text: liveText, staged: false }
+    return { text: head.after, staged: true, tier: head.tier }
   }
 
   /**
    * Put one proposed background edit aside for human approval.
    * @returns the perform() outcome carrying the staged flag.
    */
-  async function queueChange({ root, actor, action, skill, file, before, after, scope, tier, reason }) {
+  async function queueChange({ root, actor, action, skill, file, before, after, scope, tier, reason, patch }) {
     const record = await stageFileChange(root, {
       actor,
       action,
@@ -792,15 +846,24 @@ export function apply(ctx, config = {}) {
       scope,
       tier,
       reason,
+      patch,
     })
     return {
       staged: true,
       text: [
         `Queued ${action} for "${skill}" as pending change ${record.id}; the live file was not changed.`,
-        `Reason: ${tier === 'user-authored' ? 'the skill is user-authored' : `it has been loaded ${reviewStageUseCount}+ times`}. A human can approve or reject it from the Skill Manager panel.`,
+        `Reason: ${stageReason(tier, action)}. A human can approve or reject it from the Skill Manager panel.`,
         'Do not retry this edit; finish the survey and report the proposal.',
       ].join('\n'),
     }
+  }
+
+  /** One sentence saying why this tier is waiting for a human. */
+  function stageReason(tier, action) {
+    if (tier === 'user-authored') return 'the skill is user-authored, so a human decides what its text says'
+    if (tier === 'frontmatter') return 'the patch changes the name / description / when_to_use, which is what decides whether the skill loads'
+    if (action === 'remove_file') return 'removing a supporting file is not an incremental correction'
+    return 'replacing the whole body is not an incremental correction'
   }
 
   /**
@@ -1704,10 +1767,15 @@ export function apply(ctx, config = {}) {
           if (oldString === undefined || oldString.length === 0) {
             throw new Error('patch requires old_string; use rewrite to replace the whole body')
           }
-          const occurrences = text.split(oldString).length - 1
+          const wantsReview = backgroundEditStaging(actor)
+          // Compute against the newest staged proposal for this file, not the
+          // live text: the proposal is what will be there once it is approved,
+          // and chaining the two keeps both approvable in order.
+          const base = wantsReview ? await stagedBaseText(root, file, text) : { text, staged: false }
+          const occurrences = base.text.split(oldString).length - 1
           if (occurrences === 0) {
             throw new Error(
-              `old_string does not appear in ${file}; read the file first — a patch that matches nothing is usually a stale memory of it`,
+              `old_string does not appear in ${file}${base.staged ? ' as the pending change leaves it' : ''}; read the file first — a patch that matches nothing is usually a stale memory of it`,
             )
           }
           if (occurrences > 1 && !isTrue(args?.replace_all)) {
@@ -1719,9 +1787,10 @@ export function apply(ctx, config = {}) {
           // `$&`, `$1`, and `$'` in the replacement as patterns, so a body that
           // legitimately contains `$&` would come back rewritten. Substituting a
           // value verbatim and substituting a pattern are different operations.
-          const next = isTrue(args?.replace_all)
-            ? text.split(oldString).join(newString)
-            : text.replace(oldString, () => newString)
+          const replaceAll = isTrue(args?.replace_all)
+          const next = replaceAll
+            ? base.text.split(oldString).join(newString)
+            : base.text.replace(oldString, () => newString)
           const reread = parseFrontmatter(next)
           if (reread === undefined) throw new Error('the patch would break the frontmatter; nothing was written')
           if (reread.name === undefined) {
@@ -1739,19 +1808,27 @@ export function apply(ctx, config = {}) {
               'the patch would remove the `description` field, and a bundle without it is never discovered; nothing was written',
             )
           }
+          // The trigger fields decide whether and when the skill is offered to
+          // the model, so a patch that touches them is a redefinition even when
+          // it is one line long.
+          const triggerChanged =
+            reread.name !== parsed.name ||
+            reread.description !== parsed.description ||
+            (reread.whenToUse ?? '') !== (parsed.whenToUse ?? '')
           const patchEntry = await usageEntry(root, requested)
-          const patchTier = protectionTier(patchEntry)
-          if (shouldStage(actor, 'patch', patchEntry)) {
+          const patchTier = wantsReview ? protectionTier(patchEntry, 'patch', { frontmatter: triggerChanged }) : undefined
+          if (patchTier !== undefined || base.staged) {
             return queueChange({
               root,
               actor,
               action: 'patch',
               skill: requested,
               file,
-              before: text,
+              before: base.text,
               after: next,
+              patch: { oldString, newString, replaceAll },
               scope,
-              tier: patchTier,
+              tier: patchTier ?? base.tier ?? 'user-authored',
               reason: `${occurrences > 1 ? `${occurrences} replacements` : '1 replacement'} in SKILL.md`,
             })
           }
@@ -1789,21 +1866,23 @@ export function apply(ctx, config = {}) {
             whenToUse: typeof args?.when_to_use === 'string' ? args.when_to_use.trim() : parsed.whenToUse,
             body,
           }
-          const rendered = rewriteDocument(text, { ...input, updated: new Date().toISOString().slice(0, 10) })
+          const wantsReview = backgroundEditStaging(actor)
+          const base = wantsReview ? await stagedBaseText(root, file, text) : { text, staged: false }
+          const rendered = rewriteDocument(base.text, { ...input, updated: new Date().toISOString().slice(0, 10) })
           assertReadable(rendered, input)
           const rewriteEntry = await usageEntry(root, requested)
-          const rewriteTier = protectionTier(rewriteEntry)
-          if (shouldStage(actor, 'rewrite', rewriteEntry)) {
+          const rewriteTier = wantsReview ? protectionTier(rewriteEntry, 'rewrite') : undefined
+          if (rewriteTier !== undefined || base.staged) {
             return queueChange({
               root,
               actor,
               action: 'rewrite',
               skill: requested,
               file,
-              before: text,
+              before: base.text,
               after: rendered,
               scope,
-              tier: rewriteTier,
+              tier: rewriteTier ?? base.tier ?? 'user-authored',
               reason: `whole body replaced (${body.trim().length} chars)`,
             })
           }
@@ -1850,19 +1929,21 @@ export function apply(ctx, config = {}) {
             before = await readFile(target.path, 'utf8')
           }
           const content = String(args?.file_content ?? '')
+          const wantsReview = backgroundEditStaging(actor)
+          const base = wantsReview ? await stagedBaseText(root, target.path, before) : { text: before, staged: false }
           const supportEntry = await usageEntry(root, requested)
-          const supportTier = protectionTier(supportEntry)
-          if (shouldStage(actor, 'write_file', supportEntry)) {
+          const supportTier = wantsReview ? protectionTier(supportEntry, 'write_file') : undefined
+          if (supportTier !== undefined || base.staged) {
             return queueChange({
               root,
               actor,
               action: 'write_file',
               skill: requested,
               file: target.path,
-              before,
+              before: base.text,
               after: content,
               scope,
-              tier: supportTier,
+              tier: supportTier ?? base.tier ?? 'user-authored',
               reason: `${exists ? 'overwrite' : 'new'} ${target.relative}`,
             })
           }
@@ -1892,19 +1973,21 @@ export function apply(ctx, config = {}) {
           }
           assertReviewRead(exec, target.path, `${requested}/${target.relative}`)
           const before = await readFile(target.path, 'utf8')
+          const wantsReview = backgroundEditStaging(actor)
+          const base = wantsReview ? await stagedBaseText(root, target.path, before) : { text: before, staged: false }
           const removeEntry = await usageEntry(root, requested)
-          const removeTier = protectionTier(removeEntry)
-          if (shouldStage(actor, 'remove_file', removeEntry)) {
+          const removeTier = wantsReview ? protectionTier(removeEntry, 'remove_file') : undefined
+          if (removeTier !== undefined || base.staged) {
             return queueChange({
               root,
               actor,
               action: 'remove_file',
               skill: requested,
               file: target.path,
-              before,
+              before: base.text,
               after: null,
               scope,
-              tier: removeTier,
+              tier: removeTier ?? base.tier ?? 'user-authored',
               reason: `remove ${target.relative}`,
             })
           }

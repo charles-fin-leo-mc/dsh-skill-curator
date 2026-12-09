@@ -21,7 +21,7 @@ npm install --no-save @deepseek-ai/schemastery@3   # 只在没有本地 node_mod
 npm test
 ```
 
-四套合计 355 项，全部在临时目录运行，不碰 `~/.dsh/skills`。改了 `client.js` 也要跑 `test/panel.mjs`。
+四套合计 389 项，全部在临时目录运行，不碰 `~/.dsh/skills`。改了 `client.js` 也要跑 `test/panel.mjs`。
 
 ## 两个命名约束（改名前必读）
 
@@ -35,7 +35,7 @@ npm test
 1. 改 `package.json` 的 `version`，在 `CHANGELOG.md` 顶部加一节。
 2. `npm test`，再 `npm pack --dry-run` 确认产物含 `index.js`、`client.js`、`lib`、`cordis.patch.yml`、`locale`、`icon.svg`、`icon.png`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`docs`。
 3. 提交并推送 `main`。
-4. 打 tag 并推送：`git tag v0.9.1 && git push origin v0.9.1`。
+4. 打 tag 并推送：`git tag v0.10.0 && git push origin v0.10.0`。
 5. `.github/workflows/publish.yml` 用 npm trusted publishing（OIDC）发版。
 
 **首次配置 trusted publishing**（只能网页 2FA，npm token 会被 403 拒绝）：npm 包 → Settings → Trusted Publisher → GitHub Actions，填 owner `charles-fin-leo-mc`、repo `dsh-skill-curator`、workflow 文件名 `publish.yml`，并勾 **Allow npm publish**。配置后 2 天内要完成一次成功发布，否则配置过期。
