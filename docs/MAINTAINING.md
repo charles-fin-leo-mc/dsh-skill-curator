@@ -44,6 +44,14 @@ npm test
 
 **不要给已经发布过的版本补推同名 tag**：workflow 会因版本已存在而失败。文档类改动想刷新 npm 页面时，发一个 patch 版本。
 
+### 推送与发布链路的坑
+
+- **`github.com:443` 整段不可达时，`api.github.com` 往往还通**。git 的 push 走 `github.com`，会直接失败；此时可用 Git Data API 完成同样的推送：`POST /git/blobs` → `POST /git/trees`（带 `base_tree`）→ `POST /git/commits` → `PATCH /git/refs/heads/main`，创建 `refs/tags/<tag>` 引用同样会触发 `publish.yml`。先 `GET /actions/runs/<id>/jobs` 看清 Publish 步骤有没有跑，再决定是重推还是换版本号。
+- **用 API 建 blob 时不要读工作区文件**。仓库是 `* text=auto eol=lf`，Windows 工作区可能是 CRLF，而 API 不做提交时归一化，CRLF 会被原样提交：本地 `git add` 的版本与 API 建出来的版本 tree 不同，发布产物也会带 CRLF。字节来源应是 `git cat-file -p <rev>:<path>`。
+- **提交对象可以用 API 元数据在本地复现**：同样的 tree / parent / 作者 / 时间戳 / 消息，`git hash-object -t commit -w` 出来的哈希应与远端一致；对不上就说明有字节差（常见是消息末尾换行或时区被补成 `+0000`），此时不要强推，先找出差异。这样 `git push` 不可用时也能让本地克隆与远端保持同一提交图。
+- **发布后确认三件事**：`dist-tags.latest` 是新版本、tarball 真能下载（新版本会先 404 几十秒到几分钟，不是失败）、在一个干净目录里 `npm install <包>@<版本>` 真装一次并跑一条行为用例。
+
+
 ## 截图
 
 `assets/screenshots/` 放 1–8 张 PNG/JPG/WebP，**仓库根目录**的 `screenshots.json` 写相对路径数组（目录站只认根目录这个文件，且只认字符串数组，不要包成对象）：
