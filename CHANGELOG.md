@@ -5,6 +5,8 @@
 - 放开 DSH 0.3 的兼容声明：`engines.dsh` 与 `dsh.compatibility.dsh` 在原来的 `<0.3.0-0` 上界之外补一段 `>=0.3.0-rc.1 <0.4.0-0`，0.2.x 全系照旧。此前在 0.3.0-rc.1 上会被判 `incompatible-version` 整包跳过。核查过用法面：`ctx.tools`、`ctx.systemPrompt`、`ctx.webServer`、`sidebar.panellist` / `main` / `plugins.bundle.config` 槽位与 `window.__ModuleLoader__.load` 客户端契约在 0.3.0-rc.1 都还在，破的是声明不是代码。
 - README 的版本要求同步为「0.2.x 全系，以及 0.3.0-rc.1 起的 0.3.x」。
 - 回归：0.3.0-rc.1 实机装载后 `fiberPhase=active`，`skill_manage status` 正常出用量报告；自带四套测试全绿。
+- 修复暂存队列的同毫秒排序：列表原来只按 `at`（毫秒精度）倒序，同一轮后台审查里的两条提案会撞上同一毫秒，排序退化成目录列举顺序——Windows 与 ext4 给出的顺序不同，`pendingHead` 可能把较旧那条当成「最新」，第二条提案就链在错误的父级上。现在 id 里带同毫秒内的严格递增序号，排序按 id 的时间戳段比较，平手再用 id 定序，队列顺序与文件系统无关。
+- 回归测试补：两条 `at` 完全相同的记录，按新→旧写入文件后仍按写入顺序读出；把排序改回只比 `at` 时该用例失败（负对照）。
 
 ## 0.10.1
 

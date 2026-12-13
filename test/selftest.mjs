@@ -32,7 +32,15 @@ import { lastPassAt, recordDelivery, sumUsageEvents } from '../lib/curator.js'
 import { buildDegradedReview, buildSessionSeed, estimateSeedTokens, extractTranscript, isPluginSessionId, lastCompactionSummary, lastModelSelection, passModelSelection, readSessionEvents, renderReviewPrompt, reviewReportPath, SEED_TOKEN_BUDGET, shouldStartReview } from '../lib/review.js'
 import { buildDistilledReview, summarizeArguments } from '../lib/distill.js'
 import { budgetStatus, spendBudget } from '../lib/budget.js'
-import { applyPending, listPending, pendingDiff, pendingHead, rejectPending, stageFileChange } from '../lib/pending.js'
+import {
+  applyPending,
+  listPending,
+  pendingDiff,
+  pendingHead,
+  pendingId,
+  rejectPending,
+  stageFileChange,
+} from '../lib/pending.js'
 import { catalogCost, diagnoseRecall } from '../lib/recall.js'
 import { regressionRows } from '../lib/regression.js'
 import { parseReviewOutcome } from '../lib/review-result.js'
@@ -925,6 +933,48 @@ try {
     'both patches landed even though the second was based on the old text',
   )
 
+  // Two proposals staged in one pass can carry the same `at`: it only has
+  // millisecond resolution. Sorting on it alone left the queue's order to the
+  // directory listing, which differs between filesystems, so the "newest"
+  // proposal could be the older one and its parent check pointed at the wrong
+  // sibling. The id carries a per-millisecond sequence, which orders a pass.
+  console.log('proposals staged in the same millisecond keep their order')
+  const orderRoot = join(scratch, 'pending-order-root')
+  const orderDir = join(orderRoot, '.curator', 'pending')
+  await mkdir(orderDir, { recursive: true })
+  const sameAt = '2026-12-13T09:45:57.250Z'
+  const orderOlder = pendingId(1_700_000_000_000)
+  const orderNewer = pendingId(1_700_000_000_000)
+  const writeOrderRecord = (id, skill) =>
+    writeFile(
+      join(orderDir, `${id}.json`),
+      `${JSON.stringify(
+        {
+          id,
+          at: sameAt,
+          actor: 'review',
+          action: 'patch',
+          skill,
+          scope: 'user',
+          path: `${skill}/SKILL.md`,
+          before: null,
+          after: null,
+          tier: 'user-authored',
+          reason: 'order probe',
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    )
+  // Written newest-first on purpose: the directory listing must not decide.
+  await writeOrderRecord(orderNewer, 'newer')
+  await writeOrderRecord(orderOlder, 'older')
+  const orderQueue = await listPending(orderRoot)
+  equals(orderQueue.length, 2, 'both probes are listed')
+  equals(orderQueue[0].id, orderNewer, 'the queue is ordered by its stamp, not by the directory listing')
+  equals(orderQueue[1].id, orderOlder, 'the earlier proposal sorts after it despite an identical at')
+
   console.log('a replay that would land twice is refused, not guessed')
   const ambiguousFile = join(replayRoot, 'skill', 'SKILL.md')
   const ambiguousBase = await readFile(ambiguousFile, 'utf8')
@@ -1091,6 +1141,4 @@ try {
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures === 0 ? 0 : 1)
-
-
 
