@@ -42,7 +42,7 @@ plugin_manager install_bundle  target: dsh-skill-curator
 plugin_manager install_bundle  target: github:charles-fin-leo-mc/dsh-skill-curator
 ```
 
-要求 **Node ≥ 22.15**（会话日志用 `zlib.zstdDecompressSync` 读取，之前的版本没有这个 API）与 **DSH ≥ 0.2.0-rc.2**。
+要求 **Node ≥ 22.15**（会话日志用 `zlib.zstdDecompressSync` 读取，之前的版本没有这个 API）与 **DSH ≥ 0.2.0-rc.2**（0.2.x 全系，以及 0.3.0-rc.1 起的 0.3.x）。
 
 装完即生效：Host 半负责工具、审查、维护与路由，Client 半是左侧栏的「技能」面板。面板刷新页面即可；Host 改动需要重载插件。
 

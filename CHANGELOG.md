@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+- 放开 DSH 0.3 的兼容声明：`engines.dsh` 与 `dsh.compatibility.dsh` 在原来的 `<0.3.0-0` 上界之外补一段 `>=0.3.0-rc.1 <0.4.0-0`，0.2.x 全系照旧。此前在 0.3.0-rc.1 上会被判 `incompatible-version` 整包跳过。核查过用法面：`ctx.tools`、`ctx.systemPrompt`、`ctx.webServer`、`sidebar.panellist` / `main` / `plugins.bundle.config` 槽位与 `window.__ModuleLoader__.load` 客户端契约在 0.3.0-rc.1 都还在，破的是声明不是代码。
+- README 的版本要求同步为「0.2.x 全系，以及 0.3.0-rc.1 起的 0.3.x」。
+- 回归：0.3.0-rc.1 实机装载后 `fiberPhase=active`，`skill_manage status` 正常出用量报告；自带四套测试全绿。
+
 ## 0.10.1
 
 - 待审记录带 `dependsOn`：后一条提案写明它是叠在哪一条上写的。批准失败时分三种说法——前一条还在队列 → 「先批它」；前一条已不在队列（被拒，或落地后文件又被改过）→ 「这条提案没有落点，重新跑审查」；没有该字段的旧记录走原兜底。此前第二种情况会误报「文件变了」，而文件其实没变。
